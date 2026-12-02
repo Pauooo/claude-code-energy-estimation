@@ -9,10 +9,10 @@ def empty():
     return dict.fromkeys(TOKEN_TYPES, 0)
 
 
-def sum_models(model_tok):
+def sum_models(counts_by_model):
     """Add up the token counts of every model."""
     total = empty()
-    for t in model_tok.values():
+    for t in counts_by_model.values():
         for k in TOKEN_TYPES:
             total[k] += t[k]
     return total

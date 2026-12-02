@@ -26,9 +26,9 @@ def unknown_models(models):
     return sorted(m for m in models if not any(f in m.lower() for f in J_PER_TOKEN))
 
 
-def estimates(model_tok, opts):
+def estimates(counts_by_model, opts):
     joules = 0.0
-    for model, t in model_tok.items():
+    for model, t in counts_by_model.items():
         effective = t["input"] + t["output"] + 0.1 * t["cache_read"] + 1.25 * t["cache_write"]
         joules += effective * J_PER_TOKEN[family(model)]
     kwh = joules * PUE / 3600 / 1000

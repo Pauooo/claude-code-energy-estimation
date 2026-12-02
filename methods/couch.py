@@ -12,7 +12,7 @@ from .tokens import M, TOKEN_TYPES, sum_models
 WH_PER_MTOK = {"input": 390, "output": 1950, "cache_write": 490, "cache_read": 39}
 
 
-def estimates(model_tok, opts):
-    tok = sum_models(model_tok)
+def estimates(counts_by_model, opts):
+    tok = sum_models(counts_by_model)
     wh = sum(tok[t] * WH_PER_MTOK[t] for t in TOKEN_TYPES) / M
     return {"couch": {"kwh": wh / 1000}}

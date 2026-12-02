@@ -61,8 +61,8 @@ def estimate(tok, f, cache="discount", grid=None, grid_market=None):
     }
 
 
-def estimates(model_tok, opts):
-    tok = sum_models(model_tok)
+def estimates(counts_by_model, opts):
+    tok = sum_models(counts_by_model)
     return {
         name: estimate(tok, f, opts.cache, opts.grid, opts.grid_market)
         for name, f in VARIANTS.items()

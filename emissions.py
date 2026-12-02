@@ -17,22 +17,17 @@ own file under methods/:
   python3 emissions.py --grid 282 --grid-market 141   # Watershed grid factors
   python3 emissions.py --csv results.csv       # also write the results as CSV
 
-Reads token-usage.db (same location as token_tracker.py, override with
-CLAUDE_TOKEN_DB). Needs nothing beyond Python.
+Reads the usage store (see usage_store.py). Needs nothing beyond Python.
 """
 import argparse
 import csv
-import os
-import sqlite3
 import sys
-from collections import defaultdict
 
 from methods import MODULES, claudecarbon, watershed
-from methods.tokens import TOKEN_TYPES, empty, sum_models
+from methods.tokens import TOKEN_TYPES, sum_models
+from usage_store import UsageStore
 
-DB_PATH = os.path.expanduser(os.environ.get("CLAUDE_TOKEN_DB", "~/Dev/token-usage/token-usage.db"))
-
-COLUMNS = [
+RESULT_COLUMNS = [
     ("kwh", "kWh"),
     ("op_loc", "op loc kg"),
     ("op_mkt", "op mkt kg"),
@@ -42,39 +37,11 @@ COLUMNS = [
 ]
 
 
-def load(date_from, date_to, by):
-    """Return {group: {model: {token_type: count}}}."""
-    if not os.path.exists(DB_PATH):
-        sys.exit(f"No database at {DB_PATH}. Run: python3 token_tracker.py --backfill")
-    conn = sqlite3.connect(DB_PATH)
-    sql = """SELECT timestamp, model, input_tokens, output_tokens,
-                    cache_creation_input_tokens, cache_read_input_tokens
-             FROM usage WHERE model != '<synthetic>'"""
-    params = []
-    if date_from:
-        sql += " AND substr(timestamp, 1, 10) >= ?"
-        params.append(date_from)
-    if date_to:
-        sql += " AND substr(timestamp, 1, 10) <= ?"
-        params.append(date_to)
-
-    groups = defaultdict(lambda: defaultdict(empty))
-    for ts, model, i, o, cw, cr in conn.execute(sql, params):
-        key = {"day": (ts or "")[:10], "model": model}.get(by, "total")
-        t = groups[key][model]
-        t["input"] += i or 0
-        t["output"] += o or 0
-        t["cache_write"] += cw or 0
-        t["cache_read"] += cr or 0
-    conn.close()
-    return groups
-
-
-def run_methods(model_tok, opts):
+def run_methods(counts_by_model, opts):
     """Call every method module and add total_loc where it makes sense."""
     results = {}
     for module in MODULES:
-        results.update(module.estimates(model_tok, opts))
+        results.update(module.estimates(counts_by_model, opts))
     for r in results.values():
         if "op_loc" in r:
             r["total_loc"] = r["op_loc"] + r.get("embodied", 0) + r.get("training", 0)
@@ -89,9 +56,9 @@ def print_block(title, tok, results):
     print(f"\n== {title} ==")
     print("tokens  " + "  ".join(f"{k}: {tok[k]:,}" for k in TOKEN_TYPES))
     w = max(len(m) for m in results)
-    print(f"{'method':<{w}}  " + "  ".join(f"{h:>12}" for _, h in COLUMNS))
+    print(f"{'method':<{w}}  " + "  ".join(f"{h:>12}" for _, h in RESULT_COLUMNS))
     for name, r in results.items():
-        print(f"{name:<{w}}  " + "  ".join(f"{fmt(r.get(k)):>12}" for k, _ in COLUMNS))
+        print(f"{name:<{w}}  " + "  ".join(f"{fmt(r.get(k)):>12}" for k, _ in RESULT_COLUMNS))
 
 
 def main():
@@ -106,19 +73,20 @@ def main():
     p.add_argument("--csv", help="write results to this CSV file")
     opts = p.parse_args()
 
-    groups = load(opts.date_from, opts.date_to, opts.by)
+    with UsageStore.open() as store:
+        groups = store.token_counts(opts.by, opts.date_from, opts.date_to)
     if not groups:
-        sys.exit("No usage in that range.")
+        sys.exit("No usage in that range. To import past sessions: python3 token_tracker.py --backfill")
 
     rows = []
     for key in sorted(groups):
-        model_tok = groups[key]
-        tok = sum_models(model_tok)
-        results = run_methods(model_tok, opts)
+        counts_by_model = groups[key]
+        tok = sum_models(counts_by_model)
+        results = run_methods(counts_by_model, opts)
         print_block(key, tok, results)
         for name, r in results.items():
             rows.append({opts.by: key, "method": name, **tok,
-                         **{k: r.get(k) for k, _ in COLUMNS}})
+                         **{k: r.get(k) for k, _ in RESULT_COLUMNS}})
 
     print(f"\nWatershed cache treatment: {opts.cache}. "
           "kg = kgCO2e; '-' = not covered by the method. "
