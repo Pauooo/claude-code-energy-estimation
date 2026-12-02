@@ -1,4 +1,4 @@
-"""Shared look for the charts (daily.py, plot_energy.py, plot_co2.py); saves them in charts/."""
+"""Shared look for the charts in plots/; saves them in charts/ at the project root."""
 from pathlib import Path
 
 import matplotlib.dates as mdates
@@ -51,7 +51,8 @@ def add_text(fig, title, subtitle, source):
     fig.text(0.99, 0.01, f"Source: {source}", fontsize=9, color="#777777", ha="right")
 
 
-CHARTS_DIR = Path(__file__).parent / "charts"
+ROOT = Path(__file__).resolve().parent.parent  # project root
+CHARTS_DIR = ROOT / "charts"
 
 
 def save(fig, name):
