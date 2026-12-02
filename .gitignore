@@ -1,0 +1,9 @@
+# Personal usage data, created by the scripts
+token-usage.db
+token-usage.db-*
+*.csv
+charts/
+
+# Python
+__pycache__/
+*.pyc
