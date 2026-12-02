@@ -1,4 +1,4 @@
-# token-usage
+# claude-code-energy-estimation
 
 Tracks how many tokens Claude Code uses, then estimates the electricity and greenhouse gas emissions of those tokens with three published methods (see `METHODS_COMPARISON.md`).
 Sources: [https://www.theclimatebrink.com/p/the-real-energy-use-of-agentic-ai](https://www.theclimatebrink.com/p/the-real-energy-use-of-agentic-ai)
@@ -14,7 +14,7 @@ Sources: [https://www.theclimatebrink.com/p/the-real-energy-use-of-agentic-ai](h
 
 The tracker and `emissions.py` need nothing beyond Python.
 
-The scripts expect this folder at `~/Dev/token-usage`. If it is somewhere else, set `CLAUDE_TOKEN_DB` to the full path of `token-usage.db` and change the hook commands in step 1 to match.
+The scripts expect this folder at `~/Dev/claude-code-energy-estimation`. If it is somewhere else, set `CLAUDE_TOKEN_DB` to the full path of `token-usage.db` and change the hook commands in step 1 to match.
 
 ## Step by step
 
@@ -25,9 +25,9 @@ Register `token_tracker.py` as a hook in `~/.claude/settings.json`, so it record
 ```json
 {
   "hooks": {
-    "Stop":         [{ "hooks": [{ "type": "command", "command": "python3 ~/Dev/token-usage/token_tracker.py" }] }],
-    "SubagentStop": [{ "hooks": [{ "type": "command", "command": "python3 ~/Dev/token-usage/token_tracker.py" }] }],
-    "SessionEnd":   [{ "hooks": [{ "type": "command", "command": "python3 ~/Dev/token-usage/token_tracker.py" }] }]
+    "Stop":         [{ "hooks": [{ "type": "command", "command": "python3 ~/claude-code-energy-estimation/token_tracker.py" }] }],
+    "SubagentStop": [{ "hooks": [{ "type": "command", "command": "python3 ~/claude-code-energy-estimation/token_tracker.py" }] }],
+    "SessionEnd":   [{ "hooks": [{ "type": "command", "command": "python3 ~/claude-code-energy-estimation/token_tracker.py" }] }]
   }
 }
 ```
