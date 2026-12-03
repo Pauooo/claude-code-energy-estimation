@@ -13,6 +13,7 @@ import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { QUANTITIES, runMethods } from "../methods/index.ts";
+import { UID as DASHBOARD_UID } from "./dashboard.ts";
 import { FACTORS } from "./parity.ts";
 import { REPO } from "./promtool.ts";
 import { LEAKS, send, type FakeEvent } from "./send-events.ts";
@@ -130,6 +131,49 @@ async function checkPrivacy(when: string): Promise<void> {
   check(`${when}: no session, email, account, organization or anthropic label`, badNames.length === 0, `found ${badNames}`);
 }
 
+const GRAFANA = "http://127.0.0.1:3000";
+
+/**
+ * Every query of the provisioned dashboard returns data for the fake events,
+ * and none returns a series with a user label (nothing per person). Range
+ * targets run over the last hour at a 1m step, instant ones now.
+ */
+async function checkDashboard(): Promise<void> {
+  let dash: { dashboard: { panels: { title: string; type: string; targets?: { expr: string; instant?: boolean }[] }[] } } | undefined;
+  const deadline = Date.now() + POLL_MS;
+  while (Date.now() < deadline && !dash) {
+    const res = await fetch(`${GRAFANA}/api/dashboards/uid/${DASHBOARD_UID}`).catch(() => undefined);
+    if (res?.ok) dash = await res.json();
+    else await new Promise((r) => setTimeout(r, 2000));
+  }
+  check("Grafana serves the provisioned dashboard", !!dash);
+  if (!dash) return;
+  const vars: [RegExp, string][] = [
+    [/\$__range/g, "1h"], [/\$__interval/g, "1m"], [/\$team/g, ".*"], [/\$model/g, ".*"],
+    [/\$method/g, "watershed-hyperscaler"], [/\$cache/g, "discount"], [/\$engineers/g, "1"],
+  ];
+  const mayBeEmpty = /sonnet fallback/; // empty unless a model name has no known family
+  const empty: string[] = [];
+  const perPerson: string[] = [];
+  let n = 0;
+  for (const panel of dash.dashboard.panels) {
+    for (const t of panel.targets ?? []) {
+      n++;
+      const expr = vars.reduce((e, [re, v]) => e.replace(re, v), t.expr);
+      const end = Math.floor(Date.now() / 1000);
+      const url = t.instant
+        ? `${PROMETHEUS}/api/v1/query?query=${encodeURIComponent(expr)}`
+        : `${PROMETHEUS}/api/v1/query_range?query=${encodeURIComponent(expr)}&start=${end - 3600}&end=${end}&step=60`;
+      const body = (await (await fetch(url)).json()) as { status: string; data?: { result: { metric: Record<string, string> }[] } };
+      const result = body.status === "success" ? body.data!.result : [];
+      if (!result.length && !mayBeEmpty.test(panel.title)) empty.push(`${panel.title}: ${t.expr}`);
+      if (result.some((r) => "user" in r.metric)) perPerson.push(`${panel.title}: ${t.expr}`);
+    }
+  }
+  check(`all ${n} dashboard queries return data`, empty.length === 0, empty.join("\n"));
+  check("no dashboard query returns a series per person", perPerson.length === 0, perPerson.join("\n"));
+}
+
 async function main(): Promise<void> {
   const keep = process.argv.includes("--keep");
   const h1 = userHash(TEST_SALT, RAW_U1);
@@ -221,6 +265,7 @@ async function main(): Promise<void> {
     await checkLabels("ai_tokens_increment", ["__name__", "user", "team", "tool", "source", "model", "token_type"]);
     await checkLabels("ai_estimate_increment", ["__name__", "user", "team", "tool", "source", "model", "method", "cache", "quantity"]);
     await checkPrivacy("before restart");
+    await checkDashboard();
 
     // 4. Restart, then send immediately.
     compose("restart");

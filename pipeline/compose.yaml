@@ -27,6 +27,8 @@ services:
       - ./prometheus.yaml:/otel-lgtm/prometheus.yaml:ro
       - ./rules:/otel-lgtm/rules:ro
       - ./collector.yaml:/otel-lgtm/energy-collector.yaml:ro
+      - ./grafana/dashboards.yaml:/otel-lgtm/grafana/conf/provisioning/dashboards/grafana-dashboards.yaml:ro
+      - ./grafana/dashboards:/otel-lgtm/energy-dashboards:ro
     healthcheck:
       test: ["CMD", "/otel-lgtm/docker/healthcheck.sh"]
       interval: 30s
