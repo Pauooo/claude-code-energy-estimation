@@ -1,0 +1,154 @@
+{
+  "source": "python3 emissions.run_methods at commit 7cfe86d",
+  "counts": {
+    "claude-opus-5-5": {
+      "input": 1200000,
+      "output": 300000,
+      "cache_write": 2000000,
+      "cache_read": 40000000
+    },
+    "claude-haiku-5-5": {
+      "input": 500000,
+      "output": 100000,
+      "cache_write": 0,
+      "cache_read": 1000000
+    },
+    "claude-sonnet-5-5": {
+      "input": 1,
+      "output": 0,
+      "cache_write": 0,
+      "cache_read": 0
+    },
+    "mystery-model": {
+      "input": 700000,
+      "output": 70000,
+      "cache_write": 7000,
+      "cache_read": 7000000
+    }
+  },
+  "cases": [
+    {
+      "opts": {
+        "cache": "discount",
+        "grid": null,
+        "grid_market": null
+      },
+      "results": {
+        "couch": {
+          "kwh": 4.7079303900000005
+        },
+        "claudecarbon": {
+          "kwh": 5.896250333333334,
+          "op_loc": 2.264160128,
+          "total_loc": 2.264160128
+        },
+        "watershed-hyperscaler": {
+          "kwh": 3.913800352,
+          "op_loc": 1.3346059200320002,
+          "op_mkt": 1.3346059200320002,
+          "embodied": 0.173038767,
+          "training": 1.0178751000000001,
+          "total_loc": 2.5255197870320005
+        },
+        "watershed-unknown": {
+          "kwh": 12.141676091999999,
+          "op_loc": 4.140311547372,
+          "op_mkt": 4.140311547372,
+          "embodied": 0.25446877500000004,
+          "training": 5.0893755,
+          "total_loc": 9.484155822372
+        },
+        "watershed-simplified": {
+          "kwh": 11.80735116,
+          "op_loc": 4.0263067455599995,
+          "op_mkt": 4.0263067455599995,
+          "embodied": 0.173038767,
+          "training": 1.0178751000000001,
+          "total_loc": 5.21722061256
+        }
+      }
+    },
+    {
+      "opts": {
+        "cache": "full",
+        "grid": null,
+        "grid_market": null
+      },
+      "results": {
+        "couch": {
+          "kwh": 4.7079303900000005
+        },
+        "claudecarbon": {
+          "kwh": 5.896250333333334,
+          "op_loc": 2.264160128,
+          "total_loc": 2.264160128
+        },
+        "watershed-hyperscaler": {
+          "kwh": 18.943584352000002,
+          "op_loc": 6.459762264032,
+          "op_mkt": 6.459762264032,
+          "embodied": 0.898909017,
+          "training": 5.2877001,
+          "total_loc": 12.646371381032
+        },
+        "watershed-unknown": {
+          "kwh": 58.768165092000004,
+          "op_loc": 20.039944296372003,
+          "op_mkt": 20.039944296372003,
+          "embodied": 1.321925025,
+          "training": 26.4385005,
+          "total_loc": 47.800369821372
+        },
+        "watershed-simplified": {
+          "kwh": 61.33732116,
+          "op_loc": 20.91602651556,
+          "op_mkt": 20.91602651556,
+          "embodied": 0.898909017,
+          "training": 5.2877001,
+          "total_loc": 27.102635632560002
+        }
+      }
+    },
+    {
+      "opts": {
+        "cache": "discount",
+        "grid": 282,
+        "grid_market": 141
+      },
+      "results": {
+        "couch": {
+          "kwh": 4.7079303900000005
+        },
+        "claudecarbon": {
+          "kwh": 5.896250333333334,
+          "op_loc": 2.264160128,
+          "total_loc": 2.264160128
+        },
+        "watershed-hyperscaler": {
+          "kwh": 3.913800352,
+          "op_loc": 1.103691699264,
+          "op_mkt": 0.551845849632,
+          "embodied": 0.173038767,
+          "training": 1.0178751000000001,
+          "total_loc": 2.294605566264
+        },
+        "watershed-unknown": {
+          "kwh": 12.141676091999999,
+          "op_loc": 3.423952657944,
+          "op_mkt": 1.711976328972,
+          "embodied": 0.25446877500000004,
+          "training": 5.0893755,
+          "total_loc": 8.767796932944
+        },
+        "watershed-simplified": {
+          "kwh": 11.80735116,
+          "op_loc": 3.32967302712,
+          "op_mkt": 1.66483651356,
+          "embodied": 0.173038767,
+          "training": 1.0178751000000001,
+          "total_loc": 4.52058689412
+        }
+      }
+    }
+  ]
+}

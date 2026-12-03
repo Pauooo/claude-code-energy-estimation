@@ -7,3 +7,9 @@ charts/
 # Python
 __pycache__/
 *.pyc
+
+# Node
+node_modules/
+
+# Pipeline secrets
+pipeline/.env
