@@ -1,6 +1,6 @@
 // End-to-end check of the shared side: fake api_request events in, exact
-// counters, increments and the couch estimate out of Prometheus, and no
-// identity in storage.
+// counters, increments and every method's estimates out of Prometheus, no
+// identity in storage, and a factor change that applies from then on only.
 //
 // Runs its own compose project (claude-energy-e2e) with a known test salt,
 // so `down -v` only removes the e2e volume. Ports 3000, 4317, 4318 and 9090
@@ -10,7 +10,10 @@
 
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { QUANTITIES, runMethods } from "../methods/index.ts";
+import { FACTORS } from "./parity.ts";
 import { REPO } from "./promtool.ts";
 import { LEAKS, send, type FakeEvent } from "./send-events.ts";
 
@@ -182,6 +185,27 @@ async function main(): Promise<void> {
     const couchExpr = `sum(sum_over_time(ai_estimate_increment{${u1Sel},method="couch",cache="default",quantity="kwh"}[1h]))`;
     await waitForValues("couch kWh for u1 matches the factors", [[couchExpr, couch(1200, 60, 300, 90001)]], 1e-12);
 
+    // Every method, cache treatment and quantity for u1 equals runMethods();
+    // a quantity a method does not cover has no series.
+    const u1Counts = { [OPUS]: { input: 1200, output: 60, cache_write: 300, cache_read: 90001 } };
+    const expected: [string, number][] = [];
+    const absent: string[] = [];
+    for (const cache of ["discount", "full"] as const) {
+      for (const [method, r] of Object.entries(runMethods(u1Counts, { cache }))) {
+        const label = method.startsWith("watershed-") ? cache : "default";
+        if (label === "default" && cache === "full") continue;
+        for (const q of QUANTITIES) {
+          const e = `sum(sum_over_time(ai_estimate_increment{${u1Sel},method="${method}",cache="${label}",quantity="${q}"}[1h]))`;
+          if (r[q] === undefined) absent.push(e);
+          else expected.push([e, r[q]!]);
+        }
+      }
+    }
+    await waitForValues(`all ${expected.length} estimates for u1 equal methods/`, expected, 1e-12);
+    const extra: string[] = [];
+    for (const e of absent) if ((await query(e)).length) extra.push(e);
+    check(`no series for the ${absent.length} quantities methods do not cover`, extra.length === 0, extra.join("\n"));
+
     // Hash and labels.
     const users = (await query("claude_tokens_input")).map((s) => s.labels.user);
     check(
@@ -211,6 +235,26 @@ async function main(): Promise<void> {
     // 5. and 6. after the restart too.
     await checkLabels("claude_tokens_input", rawLabels);
     await checkPrivacy("after restart");
+
+    // 7. A factor change applies from then on: double couch input, reload,
+    //    send 1,000,000 input tokens. Earlier estimates stay as they were.
+    const before = couch(6200, 60, 300, 90001);
+    const factors = readFileSync(FACTORS, "utf8");
+    try {
+      writeFileSync(FACTORS, factors.replace("expr: vector(390)", "expr: vector(780)"));
+      const reload = await fetch(`${PROMETHEUS}/-/reload`, { method: "POST" });
+      check("Prometheus reloaded the rules", reload.ok, `status ${reload.status}`);
+      await waitForValues("couch input factor is now 780", [
+        ['ai_factor_wh_per_mtok{method="couch",token_type="input"}', 780],
+      ]);
+      await send([{ ...u1, input: 1_000_000, output: 0, cache_write: 0, cache_read: 0 }]);
+      await waitForValues("new tokens use the new factor, earlier ones keep the old one", [
+        [couchExpr, before + (1_000_000 * 780) / 1e9],
+      ], 1e-12);
+    } finally {
+      writeFileSync(FACTORS, factors);
+      await fetch(`${PROMETHEUS}/-/reload`, { method: "POST" }).catch(() => undefined);
+    }
   } finally {
     if (keep) console.log(`stack left running (project ${PROJECT})`);
     else compose("down", "-v");

@@ -1,16 +1,35 @@
 # Estimation factors only. Formulas live in pipeline.rules.yml and read these
 # series with last_over_time(<factor>[30d]), so editing a number here never
-# touches a formula, a dashboard or a test expectation. A changed factor
-# applies from the next evaluation onward; past estimates are not recomputed.
+# touches a formula or a dashboard. A changed factor applies from the next
+# evaluation onward; past estimates are not recomputed.
+#
+# The TypeScript methods in methods/ are the reference. `node tools/parity.ts`
+# fails when a value here differs from them, so change both together.
 #
 # Every rule has exactly three keys, one line each: record, expr: vector(<number>),
 # labels: { ... }. The comment above each rule names its source.
+#
+# Series:
+#   ai_factor_wh_per_mtok{method, token_type}         Couch, Wh per million tokens of each type
+#   ai_factor_wh_per_mtok{method, token_class}        Watershed EI, Wh per million input or output tokens, before PUE
+#   ai_factor_token_weight{method, cache, token_type} how much a token of each type counts
+#                                                     (method="watershed" holds the weights shared by the three variants,
+#                                                     with token_class saying whether it counts as input or output)
+#   ai_factor_j_per_token{method, model_family}       ClaudeCarbon, joules per weighted token
+#   ai_factor_pue{method}
+#   ai_factor_grid_g_per_kwh{method, basis}           basis: location | market
+#   ai_factor_embodied_kg_per_mtok{method}
+#   ai_factor_training_kg_per_mtok{method}
+# A method covers a quantity only if its factor exists here (Couch has no grid
+# factor, so it has no emissions).
 groups:
   - name: ai-factors
     interval: 1m
     query_offset: 30s
     rules:
-      # Couch: Simon Couch, "Electricity use of AI coding agents" (2026-01-20), https://simonpcouch.com/blog/2026-01-20-cc-impact/ (Epoch AI 100k-context GPT-4o case), as in methods/couch
+      # ---- Couch: Simon Couch, "Electricity use of AI coding agents" (2026-01-20), https://simonpcouch.com/blog/2026-01-20-cc-impact/
+
+      # Couch: Epoch AI 100k-context GPT-4o case, as in methods/couch.ts
       - record: ai_factor_wh_per_mtok
         expr: vector(390)
         labels: { method: couch, token_type: input }
@@ -26,3 +45,166 @@ groups:
       - record: ai_factor_wh_per_mtok
         expr: vector(39)
         labels: { method: couch, token_type: cache_read }
+
+      # ---- ClaudeCarbon: METHODOLOGY.md v1.2 (2025-12-18), https://github.com/metztim/claude-carbon/blob/main/METHODOLOGY.md
+
+      # ClaudeCarbon: J per token, Haiku family
+      - record: ai_factor_j_per_token
+        expr: vector(0.3)
+        labels: { method: claudecarbon, model_family: haiku }
+      # ClaudeCarbon: J per token, Sonnet family (also used for unknown model names)
+      - record: ai_factor_j_per_token
+        expr: vector(1.0)
+        labels: { method: claudecarbon, model_family: sonnet }
+      # ClaudeCarbon: J per token, Opus family
+      - record: ai_factor_j_per_token
+        expr: vector(2.0)
+        labels: { method: claudecarbon, model_family: opus }
+      # ClaudeCarbon: PUE
+      - record: ai_factor_pue
+        expr: vector(1.2)
+        labels: { method: claudecarbon }
+      # ClaudeCarbon: US average grid, EPA 2024, gCO2e/kWh
+      - record: ai_factor_grid_g_per_kwh
+        expr: vector(384)
+        labels: { method: claudecarbon, basis: location }
+      # ClaudeCarbon: input counts in full
+      - record: ai_factor_token_weight
+        expr: vector(1)
+        labels: { method: claudecarbon, cache: default, token_type: input }
+      # ClaudeCarbon: output counts in full (same J/token as input)
+      - record: ai_factor_token_weight
+        expr: vector(1)
+        labels: { method: claudecarbon, cache: default, token_type: output }
+      # ClaudeCarbon: cache write 1.25x (Anthropic price ratio)
+      - record: ai_factor_token_weight
+        expr: vector(1.25)
+        labels: { method: claudecarbon, cache: default, token_type: cache_write }
+      # ClaudeCarbon: cache read 0.1x (Anthropic price ratio)
+      - record: ai_factor_token_weight
+        expr: vector(0.1)
+        labels: { method: claudecarbon, cache: default, token_type: cache_read }
+
+      # ---- Watershed: "Estimating GHG Emissions from AI Use", Activity Tier, Table 2 (defaults as of June 2026),
+      # https://cdn.sanity.io/files/3ogo9b9g/production/a5c1f64ca5864e61b47e6384ee4d0ed31bc861f4.pdf
+      # The paper gives no cached-token factor: "discount" follows Couch and ClaudeCarbon, "full" counts cached tokens as input.
+
+      # Watershed cache weights: input counts in full
+      - record: ai_factor_token_weight
+        expr: vector(1)
+        labels: { method: watershed, cache: discount, token_type: input, token_class: input }
+      # Watershed cache weights: output counts in full
+      - record: ai_factor_token_weight
+        expr: vector(1)
+        labels: { method: watershed, cache: discount, token_type: output, token_class: output }
+      # Watershed cache weights: cache write 1.25x, as Couch and ClaudeCarbon
+      - record: ai_factor_token_weight
+        expr: vector(1.25)
+        labels: { method: watershed, cache: discount, token_type: cache_write, token_class: input }
+      # Watershed cache weights: cache read 0.1x, as Couch and ClaudeCarbon
+      - record: ai_factor_token_weight
+        expr: vector(0.1)
+        labels: { method: watershed, cache: discount, token_type: cache_read, token_class: input }
+      # Watershed cache weights, full treatment: input
+      - record: ai_factor_token_weight
+        expr: vector(1)
+        labels: { method: watershed, cache: full, token_type: input, token_class: input }
+      # Watershed cache weights, full treatment: output
+      - record: ai_factor_token_weight
+        expr: vector(1)
+        labels: { method: watershed, cache: full, token_type: output, token_class: output }
+      # Watershed cache weights, full treatment: cache write counts as input
+      - record: ai_factor_token_weight
+        expr: vector(1)
+        labels: { method: watershed, cache: full, token_type: cache_write, token_class: input }
+      # Watershed cache weights, full treatment: cache read counts as input
+      - record: ai_factor_token_weight
+        expr: vector(1)
+        labels: { method: watershed, cache: full, token_type: cache_read, token_class: input }
+
+      # Watershed hyperscaler: EI input, Wh/MTok
+      - record: ai_factor_wh_per_mtok
+        expr: vector(320)
+        labels: { method: watershed-hyperscaler, token_class: input }
+      # Watershed hyperscaler: EI output, Wh/MTok
+      - record: ai_factor_wh_per_mtok
+        expr: vector(960)
+        labels: { method: watershed-hyperscaler, token_class: output }
+      # Watershed hyperscaler: PUE
+      - record: ai_factor_pue
+        expr: vector(1.1)
+        labels: { method: watershed-hyperscaler }
+      # Watershed hyperscaler: grid, US average fallback for the serving region, gCO2e/kWh
+      - record: ai_factor_grid_g_per_kwh
+        expr: vector(341)
+        labels: { method: watershed-hyperscaler, basis: location }
+      # Watershed hyperscaler: market-based grid, same as location by default (as the paper says)
+      - record: ai_factor_grid_g_per_kwh
+        expr: vector(341)
+        labels: { method: watershed-hyperscaler, basis: market }
+      # Watershed hyperscaler: embodied, kgCO2e/MTok
+      - record: ai_factor_embodied_kg_per_mtok
+        expr: vector(0.017)
+        labels: { method: watershed-hyperscaler }
+      # Watershed hyperscaler: training, kgCO2e/MTok
+      - record: ai_factor_training_kg_per_mtok
+        expr: vector(0.1)
+        labels: { method: watershed-hyperscaler }
+
+      # Watershed unknown provider: EI input, Wh/MTok
+      - record: ai_factor_wh_per_mtok
+        expr: vector(700)
+        labels: { method: watershed-unknown, token_class: input }
+      # Watershed unknown provider: EI output, Wh/MTok
+      - record: ai_factor_wh_per_mtok
+        expr: vector(2100)
+        labels: { method: watershed-unknown, token_class: output }
+      # Watershed unknown provider: PUE
+      - record: ai_factor_pue
+        expr: vector(1.56)
+        labels: { method: watershed-unknown }
+      # Watershed unknown provider: grid, US average, gCO2e/kWh
+      - record: ai_factor_grid_g_per_kwh
+        expr: vector(341)
+        labels: { method: watershed-unknown, basis: location }
+      # Watershed unknown provider: market-based grid, same as location by default
+      - record: ai_factor_grid_g_per_kwh
+        expr: vector(341)
+        labels: { method: watershed-unknown, basis: market }
+      # Watershed unknown provider: embodied, kgCO2e/MTok
+      - record: ai_factor_embodied_kg_per_mtok
+        expr: vector(0.025)
+        labels: { method: watershed-unknown }
+      # Watershed unknown provider: training, kgCO2e/MTok
+      - record: ai_factor_training_kg_per_mtok
+        expr: vector(0.5)
+        labels: { method: watershed-unknown }
+
+      # Watershed simplified tier: one blended EI, input, Wh/MTok
+      - record: ai_factor_wh_per_mtok
+        expr: vector(800)
+        labels: { method: watershed-simplified, token_class: input }
+      # Watershed simplified tier: one blended EI, output, Wh/MTok
+      - record: ai_factor_wh_per_mtok
+        expr: vector(800)
+        labels: { method: watershed-simplified, token_class: output }
+      # Watershed simplified tier: US-average PUE (LBNL)
+      - record: ai_factor_pue
+        expr: vector(1.45)
+        labels: { method: watershed-simplified }
+      # Watershed simplified tier: grid, US average, gCO2e/kWh
+      - record: ai_factor_grid_g_per_kwh
+        expr: vector(341)
+        labels: { method: watershed-simplified, basis: location }
+      # Watershed simplified tier: market-based grid, same as location by default
+      - record: ai_factor_grid_g_per_kwh
+        expr: vector(341)
+        labels: { method: watershed-simplified, basis: market }
+      # Watershed simplified tier: the paper's example has no embodied factor; hyperscaler value used
+      - record: ai_factor_embodied_kg_per_mtok
+        expr: vector(0.017)
+        labels: { method: watershed-simplified }
+      # Watershed simplified tier: the paper's example has no training factor; hyperscaler value used
+      - record: ai_factor_training_kg_per_mtok
+        expr: vector(0.1)
+        labels: { method: watershed-simplified }

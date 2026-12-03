@@ -38,6 +38,11 @@ groups:
             or ai_tokens_total
           )
 
+      # ---- Estimates. One series per user, team, tool, source, model, method,
+      # cache and quantity (kwh, op_loc, op_mkt, embodied, training, total_loc),
+      # each the amount for the tokens of that minute. These formulas copy the
+      # TypeScript methods in methods/; `node tools/parity.ts` checks they agree.
+
       # Couch: electricity only. Wh per million tokens -> kWh: / 1e6 / 1e3.
       - record: ai_estimate_increment
         expr: |
@@ -47,3 +52,141 @@ groups:
             last_over_time(ai_factor_wh_per_mtok{method="couch"}[30d])
           ) / 1e9
         labels: { method: couch, cache: default, quantity: kwh }
+
+      # ClaudeCarbon: weighted tokens x J/token of the model family x PUE; J -> kWh: / 3.6e6.
+      # The family comes from the model name, case-insensitive. The label_replace
+      # calls run inside out: sonnet by default, then opus, sonnet, haiku, so
+      # haiku wins over sonnet over opus, as family() in methods/claudecarbon.ts.
+      - record: ai_estimate_increment
+        expr: |
+          sum by (user, team, tool, source, model) (
+            label_replace(label_replace(label_replace(label_replace(
+              sum by (user, team, tool, source, model) (
+                ai_tokens_increment
+                * on (token_type) group_left ()
+                last_over_time(ai_factor_token_weight{method="claudecarbon"}[30d])
+              ),
+              "model_family", "sonnet", "model", ".*"),
+              "model_family", "opus", "model", "(?i).*opus.*"),
+              "model_family", "sonnet", "model", "(?i).*sonnet.*"),
+              "model_family", "haiku", "model", "(?i).*haiku.*")
+            * on (model_family) group_left ()
+            last_over_time(ai_factor_j_per_token{method="claudecarbon"}[30d])
+          )
+          * on () group_left ()
+          last_over_time(ai_factor_pue{method="claudecarbon"}[30d]) / 3.6e6
+        labels: { method: claudecarbon, cache: default, quantity: kwh }
+
+      # Watershed: tokens weighted for each cache treatment, in million tokens,
+      # split into what counts as input and as output (token_class).
+      - record: ai_weighted_mtok
+        expr: |
+          sum by (user, team, tool, source, model, token_class) (
+            ai_tokens_increment
+            * on (token_type) group_left (token_class)
+            last_over_time(ai_factor_token_weight{method="watershed",cache="discount"}[30d])
+          ) / 1e6
+        labels: { scheme: watershed, cache: discount }
+      - record: ai_weighted_mtok
+        expr: |
+          sum by (user, team, tool, source, model, token_class) (
+            ai_tokens_increment
+            * on (token_type) group_left (token_class)
+            last_over_time(ai_factor_token_weight{method="watershed",cache="full"}[30d])
+          ) / 1e6
+        labels: { scheme: watershed, cache: full }
+
+      # watershed-hyperscaler: kWh = (weighted input MTok x EI_in + output MTok x EI_out) x PUE / 1000, for each cache treatment.
+      - record: ai_estimate_increment
+        expr: |
+          sum by (user, team, tool, source, model, cache) (
+            ai_weighted_mtok{scheme="watershed"}
+            * on (token_class) group_left ()
+            last_over_time(ai_factor_wh_per_mtok{method="watershed-hyperscaler"}[30d])
+          )
+          * on () group_left ()
+          last_over_time(ai_factor_pue{method="watershed-hyperscaler"}[30d]) / 1000
+        labels: { method: watershed-hyperscaler, quantity: kwh }
+      - record: ai_estimate_increment
+        expr: |
+          sum by (user, team, tool, source, model, cache) (ai_weighted_mtok{scheme="watershed"})
+          * on () group_left ()
+          last_over_time(ai_factor_embodied_kg_per_mtok{method="watershed-hyperscaler"}[30d])
+        labels: { method: watershed-hyperscaler, quantity: embodied }
+      - record: ai_estimate_increment
+        expr: |
+          sum by (user, team, tool, source, model, cache) (ai_weighted_mtok{scheme="watershed"})
+          * on () group_left ()
+          last_over_time(ai_factor_training_kg_per_mtok{method="watershed-hyperscaler"}[30d])
+        labels: { method: watershed-hyperscaler, quantity: training }
+
+      # watershed-unknown: kWh = (weighted input MTok x EI_in + output MTok x EI_out) x PUE / 1000, for each cache treatment.
+      - record: ai_estimate_increment
+        expr: |
+          sum by (user, team, tool, source, model, cache) (
+            ai_weighted_mtok{scheme="watershed"}
+            * on (token_class) group_left ()
+            last_over_time(ai_factor_wh_per_mtok{method="watershed-unknown"}[30d])
+          )
+          * on () group_left ()
+          last_over_time(ai_factor_pue{method="watershed-unknown"}[30d]) / 1000
+        labels: { method: watershed-unknown, quantity: kwh }
+      - record: ai_estimate_increment
+        expr: |
+          sum by (user, team, tool, source, model, cache) (ai_weighted_mtok{scheme="watershed"})
+          * on () group_left ()
+          last_over_time(ai_factor_embodied_kg_per_mtok{method="watershed-unknown"}[30d])
+        labels: { method: watershed-unknown, quantity: embodied }
+      - record: ai_estimate_increment
+        expr: |
+          sum by (user, team, tool, source, model, cache) (ai_weighted_mtok{scheme="watershed"})
+          * on () group_left ()
+          last_over_time(ai_factor_training_kg_per_mtok{method="watershed-unknown"}[30d])
+        labels: { method: watershed-unknown, quantity: training }
+
+      # watershed-simplified: kWh = (weighted input MTok x EI_in + output MTok x EI_out) x PUE / 1000, for each cache treatment.
+      - record: ai_estimate_increment
+        expr: |
+          sum by (user, team, tool, source, model, cache) (
+            ai_weighted_mtok{scheme="watershed"}
+            * on (token_class) group_left ()
+            last_over_time(ai_factor_wh_per_mtok{method="watershed-simplified"}[30d])
+          )
+          * on () group_left ()
+          last_over_time(ai_factor_pue{method="watershed-simplified"}[30d]) / 1000
+        labels: { method: watershed-simplified, quantity: kwh }
+      - record: ai_estimate_increment
+        expr: |
+          sum by (user, team, tool, source, model, cache) (ai_weighted_mtok{scheme="watershed"})
+          * on () group_left ()
+          last_over_time(ai_factor_embodied_kg_per_mtok{method="watershed-simplified"}[30d])
+        labels: { method: watershed-simplified, quantity: embodied }
+      - record: ai_estimate_increment
+        expr: |
+          sum by (user, team, tool, source, model, cache) (ai_weighted_mtok{scheme="watershed"})
+          * on () group_left ()
+          last_over_time(ai_factor_training_kg_per_mtok{method="watershed-simplified"}[30d])
+        labels: { method: watershed-simplified, quantity: training }
+
+      # Operational emissions for every method that has a grid factor:
+      # kWh x gCO2e/kWh / 1000. Couch has none, so it gets no series.
+      - record: ai_estimate_increment
+        expr: |
+          ai_estimate_increment{quantity="kwh"}
+          * on (method) group_left ()
+          last_over_time(ai_factor_grid_g_per_kwh{basis="location"}[30d]) / 1000
+        labels: { quantity: op_loc }
+      - record: ai_estimate_increment
+        expr: |
+          ai_estimate_increment{quantity="kwh"}
+          * on (method) group_left ()
+          last_over_time(ai_factor_grid_g_per_kwh{basis="market"}[30d]) / 1000
+        labels: { quantity: op_mkt }
+
+      # total_loc = operational (location-based) + embodied + training, for
+      # methods that have operational emissions.
+      - record: ai_estimate_increment
+        expr: |
+          sum by (user, team, tool, source, model, method, cache) (ai_estimate_increment{quantity=~"op_loc|embodied|training"})
+          and on (user, team, tool, source, model, method, cache) ai_estimate_increment{quantity="op_loc"}
+        labels: { quantity: total_loc }
