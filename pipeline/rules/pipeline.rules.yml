@@ -1,0 +1,49 @@
+# Token counters, per-minute increments and estimates.
+#
+# Everything is in ONE group on purpose: rules in a group run in order at the
+# same evaluation timestamp, so each rule sees the previous rule's result for
+# that instant. query_offset leaves time for late scrapes.
+#
+# Labels: user (salted hash), team, tool, source, model, token_type, and
+# collector_run on ai_tokens_total only.
+groups:
+  - name: claude-energy
+    interval: 1m
+    query_offset: 30s
+    rules:
+      - record: ai_tokens_total
+        expr: sum by (user, team, tool, source, model, collector_run) (claude_tokens_input)
+        labels: { token_type: input }
+      - record: ai_tokens_total
+        expr: sum by (user, team, tool, source, model, collector_run) (claude_tokens_output)
+        labels: { token_type: output }
+      - record: ai_tokens_total
+        expr: sum by (user, team, tool, source, model, collector_run) (claude_tokens_cache_write)
+        labels: { token_type: cache_write }
+      - record: ai_tokens_total
+        expr: sum by (user, team, tool, source, model, collector_run) (claude_tokens_cache_read)
+        labels: { token_type: cache_read }
+
+      # Tokens counted since the previous evaluation (one minute ago).
+      # - Same series one minute ago (any time in the last 7 days, so a gap or
+      #   a Prometheus restart is caught up): the difference.
+      # - Difference negative (counter reset inside one collector run) or no
+      #   earlier value (new series, new collector_run after a restart): the
+      #   whole current value.
+      # No extrapolation, unlike increase(), so sums are exact.
+      - record: ai_tokens_increment
+        expr: |
+          sum by (user, team, tool, source, model, token_type) (
+            ((ai_tokens_total - last_over_time(ai_tokens_total[7d] offset 1m)) >= 0)
+            or ai_tokens_total
+          )
+
+      # Couch: electricity only. Wh per million tokens -> kWh: / 1e6 / 1e3.
+      - record: ai_estimate_increment
+        expr: |
+          sum by (user, team, tool, source, model) (
+            ai_tokens_increment
+            * on (token_type) group_left ()
+            last_over_time(ai_factor_wh_per_mtok{method="couch"}[30d])
+          ) / 1e9
+        labels: { method: couch, cache: default, quantity: kwh }

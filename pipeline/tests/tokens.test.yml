@@ -1,0 +1,125 @@
+# promtool tests for token increments and the couch estimate.
+# Run: node tools/promtool.ts test rules pipeline/tests/tokens.test.yml
+#
+# Raw samples every 15s, like the real scrape. Rules run every minute with a
+# 30s query offset. Each case asserts the summed increments a couple of
+# minutes after the last sample.
+rule_files:
+  - ../rules/*.rules.yml
+
+evaluation_interval: 1m
+group_eval_order: [ai-factors, claude-energy]
+fuzzy_compare: true
+
+tests:
+  - name: new series
+    interval: 15s
+    input_series:
+      - series: 'claude_tokens_input{user="u",team="t",tool="claude-code",source="main",model="claude-opus-5-5",collector_run="1"}'
+        values: '5000x20'
+    promql_expr_test:
+      - expr: sum_over_time(ai_tokens_increment{token_type="input"}[1h])
+        eval_time: 7m
+        exp_samples:
+          - labels: '{user="u",team="t",tool="claude-code",source="main",model="claude-opus-5-5",token_type="input"}'
+            value: 5000
+
+  - name: steady growth, and the couch estimate
+    interval: 15s
+    input_series:
+      - series: 'claude_tokens_input{user="u",team="t",tool="claude-code",source="main",model="claude-opus-5-5",collector_run="1"}'
+        values: '5000x10 5300x10'
+    promql_expr_test:
+      - expr: sum_over_time(ai_tokens_increment{token_type="input"}[1h])
+        eval_time: 7m
+        exp_samples:
+          - labels: '{user="u",team="t",tool="claude-code",source="main",model="claude-opus-5-5",token_type="input"}'
+            value: 5300
+      # 5300 * 390 / 1e9
+      - expr: sum_over_time(ai_estimate_increment{method="couch",quantity="kwh"}[1h])
+        eval_time: 7m
+        exp_samples:
+          - labels: '{user="u",team="t",tool="claude-code",source="main",model="claude-opus-5-5",method="couch",cache="default",quantity="kwh"}'
+            value: 0.002067
+
+  - name: quiet period
+    interval: 15s
+    input_series:
+      - series: 'claude_tokens_input{user="u",team="t",tool="claude-code",source="main",model="claude-opus-5-5",collector_run="1"}'
+        values: '5000x120'
+    promql_expr_test:
+      - expr: sum_over_time(ai_tokens_increment{token_type="input"}[1h])
+        eval_time: 32m
+        exp_samples:
+          - labels: '{user="u",team="t",tool="claude-code",source="main",model="claude-opus-5-5",token_type="input"}'
+            value: 5000
+
+  # The stale marker lands at 1m30s, the instant the 2m evaluation reads.
+  - name: one failed scrape
+    interval: 15s
+    input_series:
+      - series: 'claude_tokens_input{user="u",team="t",tool="claude-code",source="main",model="claude-opus-5-5",collector_run="1"}'
+        values: '5000x5 stale 5000x10'
+    promql_expr_test:
+      - expr: sum_over_time(ai_tokens_increment{token_type="input"}[1h])
+        eval_time: 6m
+        exp_samples:
+          - labels: '{user="u",team="t",tool="claude-code",source="main",model="claude-opus-5-5",token_type="input"}'
+            value: 5000
+
+  - name: restart, new value lower
+    interval: 15s
+    input_series:
+      - series: 'claude_tokens_input{user="u",team="t",tool="claude-code",source="main",model="claude-opus-5-5",collector_run="1"}'
+        values: '5000x5 stale'
+      - series: 'claude_tokens_input{user="u",team="t",tool="claude-code",source="main",model="claude-opus-5-5",collector_run="2"}'
+        values: '_x6 200x10'
+    promql_expr_test:
+      - expr: sum_over_time(ai_tokens_increment{token_type="input"}[1h])
+        eval_time: 6m
+        exp_samples:
+          - labels: '{user="u",team="t",tool="claude-code",source="main",model="claude-opus-5-5",token_type="input"}'
+            value: 5200
+
+  - name: restart, new value higher
+    interval: 15s
+    input_series:
+      - series: 'claude_tokens_input{user="u",team="t",tool="claude-code",source="main",model="claude-opus-5-5",collector_run="1"}'
+        values: '100x5 stale'
+      - series: 'claude_tokens_input{user="u",team="t",tool="claude-code",source="main",model="claude-opus-5-5",collector_run="2"}'
+        values: '_x6 500x10'
+    promql_expr_test:
+      - expr: sum_over_time(ai_tokens_increment{token_type="input"}[1h])
+        eval_time: 6m
+        exp_samples:
+          - labels: '{user="u",team="t",tool="claude-code",source="main",model="claude-opus-5-5",token_type="input"}'
+            value: 600
+
+  # 40 missing samples = 10 minutes without the series, longer than the 5m
+  # lookback, then the same collector run comes back unchanged.
+  - name: collector gap
+    interval: 15s
+    input_series:
+      - series: 'claude_tokens_input{user="u",team="t",tool="claude-code",source="main",model="claude-opus-5-5",collector_run="1"}'
+        values: '5000x5 _x40 5000x10'
+    promql_expr_test:
+      - expr: sum_over_time(ai_tokens_increment{token_type="input"}[1h])
+        eval_time: 16m
+        exp_samples:
+          - labels: '{user="u",team="t",tool="claude-code",source="main",model="claude-opus-5-5",token_type="input"}'
+            value: 5000
+
+  # Not in PR #1's table: the exporter forgets a series (for example after
+  # metric_expiration) without a collector restart, so the counter drops
+  # inside one run. The lower value counts as new tokens.
+  - name: counter reset inside one run
+    interval: 15s
+    input_series:
+      - series: 'claude_tokens_input{user="u",team="t",tool="claude-code",source="main",model="claude-opus-5-5",collector_run="1"}'
+        values: '5000x5 200x10'
+    promql_expr_test:
+      - expr: sum_over_time(ai_tokens_increment{token_type="input"}[1h])
+        eval_time: 6m
+        exp_samples:
+          - labels: '{user="u",team="t",tool="claude-code",source="main",model="claude-opus-5-5",token_type="input"}'
+            value: 5200

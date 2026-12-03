@@ -1,0 +1,28 @@
+# Estimation factors only. Formulas live in pipeline.rules.yml and read these
+# series with last_over_time(<factor>[30d]), so editing a number here never
+# touches a formula, a dashboard or a test expectation. A changed factor
+# applies from the next evaluation onward; past estimates are not recomputed.
+#
+# Every rule has exactly three keys, one line each: record, expr: vector(<number>),
+# labels: { ... }. The comment above each rule names its source.
+groups:
+  - name: ai-factors
+    interval: 1m
+    query_offset: 30s
+    rules:
+      # Couch: Simon Couch, "Electricity use of AI coding agents" (2026-01-20), https://simonpcouch.com/blog/2026-01-20-cc-impact/ (Epoch AI 100k-context GPT-4o case), as in methods/couch
+      - record: ai_factor_wh_per_mtok
+        expr: vector(390)
+        labels: { method: couch, token_type: input }
+      # Couch: output = 5 x input (Anthropic price ratio), same source
+      - record: ai_factor_wh_per_mtok
+        expr: vector(1950)
+        labels: { method: couch, token_type: output }
+      # Couch: cache write = 1.25 x input (Anthropic price ratio), same source
+      - record: ai_factor_wh_per_mtok
+        expr: vector(490)
+        labels: { method: couch, token_type: cache_write }
+      # Couch: cache read = 0.1 x input (Anthropic price ratio), same source
+      - record: ai_factor_wh_per_mtok
+        expr: vector(39)
+        labels: { method: couch, token_type: cache_read }

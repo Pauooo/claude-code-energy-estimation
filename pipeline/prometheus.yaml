@@ -1,0 +1,16 @@
+# Replaces the image's /otel-lgtm/prometheus.yaml.
+# Retention (395d) and lifecycle reload are set in compose.yaml.
+global:
+  scrape_interval: 15s
+  evaluation_interval: 1m
+
+scrape_configs:
+  # Token counters exposed by the collector's prometheus/claude exporter.
+  - job_name: claude-tokens
+    scrape_interval: 15s
+    honor_labels: true
+    static_configs:
+      - targets: ["127.0.0.1:8889"]
+
+rule_files:
+  - rules/*.rules.yml
