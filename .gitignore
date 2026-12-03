@@ -4,10 +4,6 @@ token-usage.db-*
 *.csv
 charts/
 
-# Python
-__pycache__/
-*.pyc
-
 # Node
 node_modules/
 

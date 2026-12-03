@@ -69,7 +69,7 @@
    | Cache write | ~490 | 1.25 × input (Anthropic price ratio) |
    | Cache read | 39 | 0.1 × input (Anthropic price ratio) |
 
-4. `Wh = Σ tokens_type × factor_type / 1e6`, with token counts read from the Claude Code JSONL logs (`~/.claude/projects/`) and de-duplicated by `requestId`. The same project does this in `token_tracker.py`.
+4. `Wh = Σ tokens_type × factor_type / 1e6`, with token counts read from the Claude Code JSONL logs (`~/.claude/projects/`) and de-duplicated by `requestId`. The same project does this in `local/transcripts.ts`.
 
 **Assumptions it names.** Claude Opus 4.5 uses about as much energy per token as GPT-4o. Energy scales with API price. The cache factors are guesses ("I have no idea if these are reasonable").
 

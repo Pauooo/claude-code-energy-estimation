@@ -11,7 +11,8 @@ Source: [The real energy use of agentic AI](https://www.theclimatebrink.com/p/th
 
 ## Requirements
 
-- Node 24 or later. It runs the TypeScript files directly, and nothing needs installing.
+- Node 24 or later. It runs the TypeScript files directly, so running needs nothing installed.
+- To edit the code, run `npm install` once: it installs TypeScript and the Node types your editor needs. `npm run typecheck` checks types.
 - For the shared pipeline only: Docker with Compose.
 
 ## Your own footprint
