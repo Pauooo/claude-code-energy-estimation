@@ -4,6 +4,10 @@ token-usage.db-*
 *.csv
 charts/
 
-# Python
-__pycache__/
-*.pyc
+# Node
+node_modules/
+
+# Pipeline secrets
+pipeline/.env
+pipeline/tests/.generated/
+footprint.html

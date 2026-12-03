@@ -1,0 +1,229 @@
+/**
+ * Personal footprint as one self-contained HTML page: no scripts, no network,
+ * charts drawn as inline SVG. Weeks start on Monday (UTC).
+ */
+import * as claudecarbon from "../methods/claudecarbon.ts";
+import { family } from "../methods/claudecarbon.ts";
+import { WH_PER_MTOK } from "../methods/couch.ts";
+import { CACHE_WEIGHTS, VARIANTS } from "../methods/watershed.ts";
+import { QUANTITIES, range, runMethods, sumModels, TOKEN_TYPES } from "../methods/index.ts";
+import type { CountsByModel, Estimates, MethodOptions, TokenCounts } from "../methods/index.ts";
+import { QUANTITY_LABELS } from "./report.ts";
+import type { GroupedCounts } from "./store.ts";
+
+/** Monday of the day's week, as YYYY-MM-DD. */
+export function weekOf(day: string): string {
+  const d = new Date(`${day}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7));
+  return d.toISOString().slice(0, 10);
+}
+
+/** Merge per-day counts into per-week counts. */
+export function byWeek(days: GroupedCounts): Record<string, CountsByModel> {
+  const weeks: Record<string, CountsByModel> = {};
+  for (const [day, models] of Object.entries(days)) {
+    const w = (weeks[weekOf(day)] ??= {});
+    for (const [model, c] of Object.entries(models)) {
+      const t = (w[model] ??= { input: 0, output: 0, cache_write: 0, cache_read: 0 });
+      for (const k of TOKEN_TYPES) t[k] += c[k];
+    }
+  }
+  return weeks;
+}
+
+const COLORS = ["#2f6f4f", "#7fb069", "#e6aa68", "#ca3c25", "#4c6085", "#9a8c98", "#5c946e", "#d1b490"];
+const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
+const short = (v: number) =>
+  v >= 1e9 ? `${(v / 1e9).toFixed(1)}B` : v >= 1e6 ? `${(v / 1e6).toFixed(1)}M` : v >= 1e3 ? `${(v / 1e3).toFixed(1)}k` : v.toPrecision(3);
+const two = (v: number | undefined) => (v === undefined ? "–" : v.toLocaleString("en-US", { maximumFractionDigits: 2, minimumFractionDigits: 2 }));
+
+type Series = { name: string; values: number[]; color?: string };
+const AVERAGE_COLOR = "#1d2a22";
+
+/** Mean of the methods, week by week. */
+function averageOf(series: Series[]): Series {
+  const n = series.length;
+  const values = (series[0]?.values ?? []).map((_, i) => series.reduce((a, s) => a + s.values[i], 0) / n);
+  return { name: "average of methods", values, color: AVERAGE_COLOR };
+}
+
+/** The same value in every week: the mean of the weekly totals. */
+function weeklyAverage(series: Series[], weeks: number): Series {
+  const total = series.reduce((a, s) => a + s.values.reduce((b, v) => b + v, 0), 0);
+  return { name: "weekly average", values: Array(weeks).fill(weeks ? total / weeks : 0), color: AVERAGE_COLOR };
+}
+
+const num = (v: number) => v.toLocaleString("en-US", { maximumFractionDigits: 3 });
+
+/** How each method gets the plotted figure, built from the factors in methods/. */
+function methodNotes(quantity: "kwh" | "total_loc", opts: MethodOptions): string {
+  const cc = claudecarbon;
+  const cw = CACHE_WEIGHTS[opts.cache];
+  const prompt = `input + ${num(cw.cache_write)} × cache write + ${num(cw.cache_read)} × cache read`;
+  const ccTokens = `(input + output + ${num(cc.TOKEN_WEIGHT.cache_write)} × cache write + ${num(cc.TOKEN_WEIGHT.cache_read)} × cache read)`;
+  const ccJoules = Object.entries(cc.J_PER_TOKEN).map(([f, j]) => `${f} ${num(j)}`).join(", ");
+  const items: [string, string][] = [];
+  if (quantity === "kwh") {
+    items.push(["couch", `tokens × Wh per million tokens: input ${WH_PER_MTOK.input}, output ${WH_PER_MTOK.output}, cache write ${WH_PER_MTOK.cache_write}, cache read ${WH_PER_MTOK.cache_read}. Same for every model, no data-centre overhead.`]);
+    items.push(["claudecarbon", `${ccTokens} × joules per token for the model family (${ccJoules}; other models count as ${cc.DEFAULT_FAMILY}) × PUE ${cc.PUE}.`]);
+    for (const [name, v] of Object.entries(VARIANTS)) {
+      items.push([name, `(prompt tokens × ${v.ei_in} + output × ${v.ei_out}) Wh per million tokens × PUE ${v.pue}. Prompt tokens = ${prompt}.`]);
+    }
+  } else {
+    items.push(["claudecarbon", `electricity × ${cc.GRID} gCO2e/kWh (US grid average). No hardware manufacturing, no training.`]);
+    for (const [name, v] of Object.entries(VARIANTS)) {
+      items.push([name, `electricity × ${opts.grid ?? v.grid} gCO2e/kWh, plus ${num(v.e_emb)} kg (hardware manufacturing) and ${num(v.e_train)} kg (model training) per million prompt and output tokens. Prompt tokens = ${prompt}.`]);
+    }
+  }
+  items.push(["average of methods", "the plain mean of the methods above. It is not more accurate than any one of them; it shows the middle of the range."]);
+  return `<ul class="note">${items.map(([n, t]) => `<li><b>${esc(n)}</b>: ${esc(t)}</li>`).join("")}</ul>`;
+}
+const colorOf = (s: Series, i: number) => s.color ?? COLORS[i % COLORS.length];
+
+const W = 760, H = 260, PAD = { l: 56, r: 12, t: 12, b: 40 };
+
+function axes(labels: string[], max: number): string {
+  const ih = H - PAD.t - PAD.b;
+  const ticks = [0, 0.5, 1].map((f) => {
+    const y = PAD.t + ih * (1 - f);
+    return `<line x1="${PAD.l}" x2="${W - PAD.r}" y1="${y}" y2="${y}" stroke="#ddd"/><text x="${PAD.l - 6}" y="${y + 4}" text-anchor="end">${short(max * f)}</text>`;
+  });
+  const step = Math.max(1, Math.ceil(labels.length / 10));
+  const iw = (W - PAD.l - PAD.r) / Math.max(1, labels.length);
+  const xl = labels
+    .map((l, i) => (i % step ? "" : `<text x="${PAD.l + iw * (i + 0.5)}" y="${H - PAD.b + 16}" text-anchor="middle">${l.slice(5)}</text>`))
+    .join("");
+  return ticks.join("") + xl;
+}
+
+function legend(series: Series[], average?: Series): string {
+  const line = average ? `<span><i class="line" style="background:${AVERAGE_COLOR}"></i>${esc(average.name)}</span>` : "";
+  return `<p class="legend">${series.map((s, i) => `<span><i style="background:${colorOf(s, i)}"></i>${esc(s.name)}</span>`).join("")}${line}</p>`;
+}
+
+/** The average as a line over the bars, a dot and its value in each week. */
+function averageLine(labels: string[], average: Series, max: number): string {
+  const ih = H - PAD.t - PAD.b;
+  const iw = (W - PAD.l - PAD.r) / Math.max(1, labels.length);
+  const pts = average.values.map((v, i) => [PAD.l + iw * (i + 0.5), PAD.t + ih * (1 - v / max)] as const);
+  const flat = average.values.every((v) => v === average.values[0]);
+  const dots = pts
+    .map(([x, y], i) => `<circle cx="${x}" cy="${y}" r="3.5" fill="${AVERAGE_COLOR}"><title>${esc(labels[i])} ${esc(average.name)}: ${short(average.values[i])}</title></circle>${flat && i < pts.length - 1 ? "" : `<text x="${x}" y="${y - 8}" text-anchor="middle" class="avg">${short(average.values[i])}</text>`}`)
+    .join("");
+  return `<polyline points="${pts.map((p) => p.join(",")).join(" ")}" fill="none" stroke="${AVERAGE_COLOR}" stroke-width="2" stroke-dasharray="5 3"/>${dots}`;
+}
+
+function stackedBars(labels: string[], series: Series[], average?: Series): string {
+  const totals = labels.map((_, i) => series.reduce((a, s) => a + s.values[i], 0));
+  const max = Math.max(...totals, ...(average?.values ?? []), 1e-12);
+  const ih = H - PAD.t - PAD.b;
+  const iw = (W - PAD.l - PAD.r) / Math.max(1, labels.length);
+  let rects = "";
+  labels.forEach((label, i) => {
+    let y = PAD.t + ih;
+    series.forEach((s, j) => {
+      const h = (s.values[i] / max) * ih;
+      y -= h;
+      rects += `<rect x="${PAD.l + iw * i + iw * 0.15}" y="${y}" width="${iw * 0.7}" height="${h}" fill="${colorOf(s, j)}"><title>${esc(label)} ${esc(s.name)}: ${short(s.values[i])}</title></rect>`;
+    });
+  });
+  const avg = average ? averageLine(labels, average, max) : "";
+  return `<svg viewBox="0 0 ${W} ${H}">${axes(labels, max)}${rects}${avg}</svg>${legend(series, average)}`;
+}
+
+/** One bar per series side by side in each slot: for alternatives that must not be added up, like methods. */
+function groupedBars(labels: string[], series: Series[], average?: Series): string {
+  const max = Math.max(...series.flatMap((s) => s.values), 1e-12);
+  const ih = H - PAD.t - PAD.b;
+  const iw = (W - PAD.l - PAD.r) / Math.max(1, labels.length);
+  const bw = (iw * 0.8) / Math.max(1, series.length);
+  let rects = "";
+  labels.forEach((label, i) => {
+    series.forEach((s, j) => {
+      const h = (s.values[i] / max) * ih;
+      rects += `<rect x="${PAD.l + iw * i + iw * 0.1 + bw * j}" y="${PAD.t + ih - h}" width="${bw}" height="${h}" fill="${colorOf(s, j)}"><title>${esc(label)} ${esc(s.name)}: ${short(s.values[i])}</title></rect>`;
+    });
+  });
+  const avg = average ? averageLine(labels, average, max) : "";
+  return `<svg viewBox="0 0 ${W} ${H}">${axes(labels, max)}${rects}${avg}</svg>${legend(series, average)}`;
+}
+
+function totalsTable(results: Estimates): string {
+  const head = `<tr><th>method</th>${QUANTITIES.map((q) => `<th>${QUANTITY_LABELS[q]}</th>`).join("")}</tr>`;
+  const rows = Object.entries(results).map(
+    ([name, r]) => `<tr><td>${esc(name)}</td>${QUANTITIES.map((q) => `<td>${two(r[q])}</td>`).join("")}</tr>`,
+  );
+  const rangeRow = `<tr class="range"><td>range</td>${QUANTITIES.map((q) => {
+    const r = range(results, q);
+    return `<td>${r ? `${two(r.min)} – ${two(r.max)}` : "–"}</td>`;
+  }).join("")}</tr>`;
+  return `<table>${head}${rows.join("")}${rangeRow}</table>`;
+}
+
+export function renderHtml(days: GroupedCounts, opts: MethodOptions, generatedAt = new Date()): string {
+  const weeks = byWeek(days);
+  const labels = Object.keys(weeks).sort();
+  const all: CountsByModel = {};
+  for (const w of Object.values(weeks)) {
+    for (const [m, t] of Object.entries(w)) {
+      const a = (all[m] ??= { input: 0, output: 0, cache_write: 0, cache_read: 0 });
+      for (const k of TOKEN_TYPES) a[k] += t[k];
+    }
+  }
+  const totals = runMethods(all, opts);
+  const tok: TokenCounts = sumModels(all);
+  const perWeek = labels.map((w) => runMethods(weeks[w], opts));
+  const methods = Object.keys(totals);
+
+  const tokenSeries: Series[] = TOKEN_TYPES.map((t) => ({ name: t, values: labels.map((w) => sumModels(weeks[w])[t]) }));
+  const co2Series: Series[] = methods
+    .filter((m) => totals[m].total_loc !== undefined)
+    .map((m) => ({ name: m, values: perWeek.map((r) => r[m].total_loc ?? 0), color: COLORS[methods.indexOf(m) % COLORS.length] }));
+  const kwhSeries: Series[] = methods.map((m, i) => ({ name: m, values: perWeek.map((r) => r[m].kwh ?? 0), color: COLORS[i % COLORS.length] }));
+  const families = ["opus", "sonnet", "haiku"] as const;
+  const mixSeries: Series[] = families.map((f) => ({
+    name: f,
+    values: labels.map((w) => {
+      const entries = Object.entries(weeks[w]);
+      const sum = (es: typeof entries) => es.reduce((a, [, t]) => a + TOKEN_TYPES.reduce((b, k) => b + t[k], 0), 0);
+      const total = sum(entries);
+      return total ? (100 * sum(entries.filter(([m]) => family(m) === f))) / total : 0;
+    }),
+  }));
+
+  const first = Object.keys(days).sort()[0] ?? "–";
+  const last = Object.keys(days).sort().at(-1) ?? "–";
+  return `<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>My Claude Code footprint</title>
+<style>
+body{font:15px/1.5 system-ui,sans-serif;max-width:820px;margin:2rem auto;padding:0 1rem;color:#1d2a22}
+h1{font-size:1.5rem}h2{font-size:1.1rem;margin-top:2rem}
+svg{width:100%;height:auto;font-size:11px;fill:#555}
+table{border-collapse:collapse;font-size:13px;width:100%}td,th{padding:4px 6px;border-bottom:1px solid #e3e3e3;text-align:right}
+td:first-child,th:first-child{text-align:left}.range td{font-weight:600}
+.legend span{margin-right:1rem;font-size:13px}.legend i{display:inline-block;width:10px;height:10px;margin-right:4px}.legend i.line{height:3px;width:16px;vertical-align:middle}text.avg{fill:#1d2a22;font-weight:600;paint-order:stroke;stroke:#fff;stroke-width:3px}
+.note{color:#666;font-size:13px}ul.note{padding-left:1.2rem}ul.note li{margin:2px 0}
+</style></head><body>
+<h1>My Claude Code footprint</h1>
+<p>${esc(first)} to ${esc(last)} (UTC). Tokens: ${TOKEN_TYPES.map((t) => `${t} ${short(tok[t])}`).join(", ")}.</p>
+<h2>How each method estimates electricity</h2>
+${methodNotes("kwh", opts)}
+<h2>Totals per method</h2>
+${totalsTable(totals)}
+<p class="note">kg = kgCO2e, – = not covered by the method. Watershed is the reference figure: the only method with embodied, training and market-based emissions. Watershed cache treatment: ${opts.cache}.</p>
+<h2>Tokens per week</h2>
+${stackedBars(labels, tokenSeries, weeklyAverage(tokenSeries, labels.length))}
+<p class="note">Dashed line: average tokens per week over the period.</p>
+<h2>Electricity per week (kWh)</h2>
+${groupedBars(labels, kwhSeries, averageOf(kwhSeries))}
+<p class="note">Dashed line: average of the ${kwhSeries.length} methods each week. The methods are explained at the top of the page.</p>
+<h2>Emissions per week (kgCO2e, location-based, incl. embodied and training)</h2>
+${groupedBars(labels, co2Series, averageOf(co2Series))}
+<p class="note">Dashed line: average of the ${co2Series.length} methods each week. Couch estimates electricity only, so it is absent here.</p>
+${methodNotes("total_loc", opts)}
+<h2>Model mix (% of tokens)</h2>
+${stackedBars(labels, mixSeries)}
+<p class="note">Models whose name contains none of opus, sonnet, haiku are left out of the mix. Generated ${esc(generatedAt.toISOString())}. Data never left this machine.</p>
+</body></html>
+`;
+}

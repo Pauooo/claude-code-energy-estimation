@@ -1,0 +1,116 @@
+# Collector overlay, merged over the image's /otel-lgtm/otelcol-config.yaml
+# (maps merge, lists replace).
+#
+# Claude Code api_request events -> four token counters for Prometheus.
+# Events themselves are not stored anywhere: the logs pipeline exports only
+# to the signal_to_metrics connector.
+#
+# Kept on each counter: user (salted SHA-256 of user.id, lowercase hex),
+# team, tool, source, model. Every other attribute (user.email,
+# user.account_uuid, user.account_id, organization.id, session.id,
+# anthropic.*, terminal.type, ...) is deleted before the connector.
+
+processors:
+  transform/claude:
+    error_mode: ignore
+    log_statements:
+      - context: log
+        statements:
+          # user: salted hash, or "unknown". USER_SALT is substituted when
+          # the config loads; compose.yaml refuses to start without it.
+          - set(attributes["user"], SHA256(Concat(["${env:USER_SALT}", attributes["user.id"]], ""))) where attributes["user.id"] != nil
+          - set(attributes["user"], "unknown") where attributes["user.id"] == nil
+          - set(attributes["tool"], "claude-code")
+          # source: query_source. claude -p sends "sdk" on api_request
+          # events where the token.usage metric says "main".
+          - set(attributes["source"], "unknown")
+          - set(attributes["source"], attributes["query_source"]) where attributes["query_source"] != nil
+          - set(attributes["source"], "main") where attributes["source"] == "sdk"
+          # team: log attribute, else resource attribute
+          # (OTEL_RESOURCE_ATTRIBUTES=team=<name>), else "unknown".
+          - set(attributes["team"], resource.attributes["team"]) where attributes["team"] == nil and resource.attributes["team"] != nil
+          - set(attributes["team"], "unknown") where attributes["team"] == nil
+          - set(attributes["model"], "unknown") where attributes["model"] == nil
+          - keep_keys(attributes, ["event.name", "user", "team", "tool", "source", "model", "input_tokens", "output_tokens", "cache_read_tokens", "cache_creation_tokens"])
+      # Runs after the log group on the whole payload, so team was read first.
+      - context: resource
+        statements:
+          - delete_matching_keys(attributes, ".*")
+          - set(attributes["service.name"], "claude-code")
+
+  deltatocumulative/claude:
+    max_stale: 8760h
+
+connectors:
+  signal_to_metrics:
+    logs:
+      - name: claude_tokens_input
+        description: Input tokens from Claude Code api_request events
+        include_resource_attributes: [{ key: service.name }]
+        attributes: [{ key: user }, { key: team }, { key: tool }, { key: source }, { key: model }]
+        conditions:
+          - attributes["event.name"] == "api_request"
+          - attributes["event.name"] == "claude_code.api_request"
+        sum:
+          value: Int(attributes["input_tokens"])
+          monotonic: true
+      - name: claude_tokens_output
+        description: Output tokens from Claude Code api_request events
+        include_resource_attributes: [{ key: service.name }]
+        attributes: [{ key: user }, { key: team }, { key: tool }, { key: source }, { key: model }]
+        conditions:
+          - attributes["event.name"] == "api_request"
+          - attributes["event.name"] == "claude_code.api_request"
+        sum:
+          value: Int(attributes["output_tokens"])
+          monotonic: true
+      - name: claude_tokens_cache_write
+        description: Cache creation tokens from Claude Code api_request events
+        include_resource_attributes: [{ key: service.name }]
+        attributes: [{ key: user }, { key: team }, { key: tool }, { key: source }, { key: model }]
+        conditions:
+          - attributes["event.name"] == "api_request"
+          - attributes["event.name"] == "claude_code.api_request"
+        sum:
+          value: Int(attributes["cache_creation_tokens"])
+          monotonic: true
+      - name: claude_tokens_cache_read
+        description: Cache read tokens from Claude Code api_request events
+        include_resource_attributes: [{ key: service.name }]
+        attributes: [{ key: user }, { key: team }, { key: tool }, { key: source }, { key: model }]
+        conditions:
+          - attributes["event.name"] == "api_request"
+          - attributes["event.name"] == "claude_code.api_request"
+        sum:
+          value: Int(attributes["cache_read_tokens"])
+          monotonic: true
+
+exporters:
+  prometheus/claude:
+    endpoint: 127.0.0.1:8889
+    metric_expiration: 8760h
+    translation_strategy: UnderscoreEscapingWithoutSuffixes
+    # No otel_scope_* labels.
+    without_scope_info: true
+    const_labels:
+      collector_run: ${env:COLLECTOR_RUN}
+  nop:
+
+service:
+  pipelines:
+    logs:
+      receivers: [otlp]
+      processors: [transform/claude]
+      exporters: [signal_to_metrics]
+    metrics/claude:
+      receivers: [signal_to_metrics]
+      processors: [deltatocumulative/claude]
+      exporters: [prometheus/claude]
+    # Only the collector's own metrics reach the image's Prometheus OTLP
+    # endpoint; metrics, traces and profiles sent over OTLP are not stored.
+    metrics:
+      receivers: [prometheus/collector]
+    traces:
+      exporters: [nop]
+    profiles:
+      exporters: [nop]
