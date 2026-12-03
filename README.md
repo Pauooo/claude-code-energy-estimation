@@ -15,29 +15,29 @@ Source: [The real energy use of agentic AI](https://www.theclimatebrink.com/p/th
 - To edit the code, run `npm install` once: it installs TypeScript and the Node types your editor needs. `npm run typecheck` checks types.
 - For the shared pipeline only: Docker with Compose.
 
-## Your own footprint
+## Get started: your own footprint
 
-**1. Register the hook** in `~/.claude/settings.json`, using the absolute path of this folder (merge into an existing `hooks` section if there is one):
-
-```json
-{
-  "hooks": {
-    "Stop":         [{ "hooks": [{ "type": "command", "command": "node /path/to/claude-code-energy-estimation/local/cli.ts hook" }] }],
-    "SubagentStop": [{ "hooks": [{ "type": "command", "command": "node /path/to/claude-code-energy-estimation/local/cli.ts hook" }] }],
-    "SessionEnd":   [{ "hooks": [{ "type": "command", "command": "node /path/to/claude-code-energy-estimation/local/cli.ts hook" }] }]
-  }
-}
-```
-
-The hook is optional but recommended. Claude Code deletes transcripts after 30 days by default, and the hook copies each session's usage into `token-usage.db` before that happens. To keep transcripts longer, set `"cleanupPeriodDays"` in the same file, for example to `365`.
-
-**2. Import past sessions** from `~/.claude/projects/`. You can run it again safely: a request is never counted twice.
+You need Node 24 or later. Then:
 
 ```sh
-node local/cli.ts import
+git clone https://github.com/Pauooo/claude-code-energy-estimation.git
+cd claude-code-energy-estimation
+node local/cli.ts install     # once: records every new session, imports past ones
+node local/cli.ts html        # any time: writes footprint.html, open it in a browser
 ```
 
-**3. Look at the results.** Run every command from the project folder.
+That's all. From then on every Claude Code session is recorded on your machine when it ends. Nothing is sent anywhere.
+
+- Keep the folder where it is: the hook runs from it. If you move it, run `install` again.
+- Claude Code deletes transcripts after 30 days by default. The hook copies each session's usage before that, so your history keeps growing. Past sessions older than 30 days are already gone, unless you set `"cleanupPeriodDays"` higher in `~/.claude/settings.json`.
+- The hook never shows errors in Claude Code. Run `node local/cli.ts summary` now and then to check that recent days are there.
+- To stop: `node local/cli.ts uninstall`. Your recorded usage stays in `token-usage.db`; delete it if you want.
+
+`install` adds the hook for the Stop, SubagentStop and SessionEnd events to `~/.claude/settings.json` and keeps your other settings. The previous file is saved as `settings.json.bak`.
+
+## Your own footprint in more detail
+
+Run every command from the project folder.
 
 ```sh
 node local/cli.ts summary                     # tokens per day and model
@@ -55,7 +55,7 @@ Options for `report` and `html` (`--help` lists them all):
 --grid 282 --grid-market 141                  # Watershed: your grid factors, gCO2e/kWh
 ```
 
-Usage is stored in `token-usage.db` at the project root, or in the file named by `CLAUDE_TOKEN_DB`. The hook never reports errors to Claude Code, so check `summary` now and then to confirm today is recorded.
+Usage is stored in `token-usage.db` at the project root, or in the file named by `CLAUDE_TOKEN_DB`.
 
 ## Methods
 
@@ -74,7 +74,7 @@ Each method is one file in `methods/` with its source, factors and formula at th
 | Path | Role |
 |---|---|
 | `methods/` | Estimation methods; `tokens.ts` defines the token types |
-| `local/` | Your own footprint: `cli.ts` (commands), `store.ts` (usage store), `transcripts.ts`, `report.ts`, `html.ts` |
+| `local/` | Your own footprint: `cli.ts` (commands), `install.ts` (adds the hook), `store.ts` (usage store), `transcripts.ts`, `report.ts`, `html.ts` |
 | `pipeline/` | Shared pipeline: collector, Prometheus rules, Grafana dashboard. Configuration only |
 | `tools/` | Checks and generators for the pipeline: `parity.ts`, `e2e.ts`, `promtool.ts`, `send-events.ts`, `reconcile.ts`, `dashboard.ts` |
 | `tests/` | Tests: `npm test` |
