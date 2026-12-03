@@ -10,7 +10,7 @@ For each minute, the collector keeps token counts with these labels: `user`, `te
 
 - `user` is `sha256(USER_SALT + user.id)`. Claude Code's `user.id` is a random ID on each machine, but it is still a pseudonym, so the collector hashes it before anything is stored.
 - The collector drops `user.email`, account ids, `organization.id`, `session.id` and every other attribute. Events, prompts and responses are not stored.
-- The dashboard never shows a person. It counts people: per range, per 7, 30 and 90 days, and per team.
+- The dashboard never shows a person. It shows how many people contributed in the selected range.
 
 The hash stays the same for as long as data is kept (13 months), which is what makes 90-day counts exact. That cuts both ways. Someone with access to both Prometheus and the salt could follow one person's usage over time. Nobody can do it from the dashboard. Keep the salt somewhere only the people running the pipeline can read.
 
