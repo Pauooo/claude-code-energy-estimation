@@ -2,6 +2,8 @@
 /**
  * Your own Claude Code footprint, computed on this machine.
  *
+ *   node local/cli.ts install                 add the hook to ~/.claude/settings.json, then import
+ *   node local/cli.ts uninstall               remove the hook (your usage store is kept)
  *   node local/cli.ts import                  import every transcript under ~/.claude/projects/
  *   node local/cli.ts hook                    run as a Claude Code hook (reads hook JSON on stdin)
  *   node local/cli.ts summary                 tokens per day and model
@@ -20,6 +22,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import type { CacheTreatment, MethodOptions } from "../methods/index.ts";
 import { renderHtml } from "./html.ts";
+import { addHook, removeHook, settingsPath, updateSettingsFile } from "./install.ts";
 import { buildReport, csvRows, formatReport } from "./report.ts";
 import { UsageStore, type GroupBy } from "./store.ts";
 import { allTranscripts, hookTranscripts } from "./transcripts.ts";
@@ -39,6 +42,12 @@ function hook(): void {
   } catch (e) {
     console.error(`footprint hook error: ${(e as Error).message}`);
   }
+}
+
+function importAll(): void {
+  const files = allTranscripts();
+  const n = withStore((s) => s.recordTranscripts(files));
+  console.log(`Scanned ${files.length} transcripts, read ${n} usage lines.`);
 }
 
 function withStore<T>(fn: (s: UsageStore) => T): T {
@@ -82,12 +91,20 @@ function main(argv: string[]): void {
   switch (command) {
     case "hook":
       return hook();
-    case "import": {
-      const files = allTranscripts();
-      const n = withStore((s) => s.recordTranscripts(files));
-      console.log(`Scanned ${files.length} transcripts, read ${n} usage lines.`);
+    case "install": {
+      const changed = updateSettingsFile((s) => addHook(s));
+      console.log(changed ? `Added the hook to ${settingsPath()} (previous file kept as settings.json.bak).` : `The hook is already in ${settingsPath()}.`);
+      importAll();
+      console.log("Done. New sessions are recorded automatically. See your footprint with: node local/cli.ts html");
       return;
     }
+    case "uninstall": {
+      const changed = updateSettingsFile((s) => removeHook(s));
+      console.log(changed ? `Removed the hook from ${settingsPath()} (previous file kept as settings.json.bak). Your usage store is kept.` : `No hook of this tool in ${settingsPath()}.`);
+      return;
+    }
+    case "import":
+      return importAll();
     case "summary": {
       const days = withStore((s) => s.tokenCounts("day", range));
       const n = (v: number, w: number) => v.toLocaleString("en-US").padStart(w);
