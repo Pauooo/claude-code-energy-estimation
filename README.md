@@ -1,61 +1,60 @@
 # claude-code-energy-estimation
 
-Records the tokens Claude Code uses and estimates their electricity and greenhouse gas emissions with three published methods (see `METHODS_COMPARISON.md`).
+Estimates the electricity and greenhouse gas emissions of Claude Code use with three published methods (see `METHODS_COMPARISON.md`). There are two views:
 
-Source: [The real energy use of agentic AI](https://www.theclimatebrink.com/p/the-real-energy-use-of-agentic-ai)
+- **Your own footprint**, computed on your machine from Claude Code's transcripts. Nothing leaves the machine.
+- **The team's footprint**, in a shared Grafana dashboard fed by Claude Code's telemetry. It shows totals and how many people contributed, never one person. See `pipeline/README.md`.
+
+Both use the same methods in `methods/`.
+
+Source: [The real energy use of agentic AI](https://www.theclimatebrink.com/p/the-real-energy-use-of-agentic-ai). Design: `docs/plans/2026-12-03-energy-footprint-plan.md`.
 
 ## Requirements
 
-- Python 3. The tracker and `emissions.py` need nothing else.
-- For the charts in `plots/`: `pip install pandas matplotlib`
+- Node 24 or later. It runs the TypeScript files directly, and nothing needs installing.
+- For the shared pipeline only: Docker with Compose.
 
-Usage is stored in `token-usage.db` next to the scripts. Set `CLAUDE_TOKEN_DB` to use another file.
-
-## Setup
+## Your own footprint
 
 **1. Register the hook** in `~/.claude/settings.json`, using the absolute path of this folder (merge into an existing `hooks` section if there is one):
 
 ```json
 {
   "hooks": {
-    "Stop":         [{ "hooks": [{ "type": "command", "command": "python3 /path/to/claude-code-energy-estimation/token_tracker.py" }] }],
-    "SubagentStop": [{ "hooks": [{ "type": "command", "command": "python3 /path/to/claude-code-energy-estimation/token_tracker.py" }] }],
-    "SessionEnd":   [{ "hooks": [{ "type": "command", "command": "python3 /path/to/claude-code-energy-estimation/token_tracker.py" }] }]
+    "Stop":         [{ "hooks": [{ "type": "command", "command": "node /path/to/claude-code-energy-estimation/local/cli.ts hook" }] }],
+    "SubagentStop": [{ "hooks": [{ "type": "command", "command": "node /path/to/claude-code-energy-estimation/local/cli.ts hook" }] }],
+    "SessionEnd":   [{ "hooks": [{ "type": "command", "command": "node /path/to/claude-code-energy-estimation/local/cli.ts hook" }] }]
   }
 }
 ```
 
-**2. Import past sessions** from `~/.claude/projects/`. Safe to re-run: requests are never counted twice.
+The hook is optional but recommended. Claude Code deletes transcripts after 30 days by default, and the hook copies each session's usage into `token-usage.db` before that happens. To keep transcripts longer, set `"cleanupPeriodDays"` in the same file, for example to `365`.
+
+**2. Import past sessions** from `~/.claude/projects/`. You can run it again safely: a request is never counted twice.
 
 ```sh
-python3 token_tracker.py --backfill
+node local/cli.ts import
 ```
 
-## Usage
-
-Run every command from the project folder.
+**3. Look at the results.** Run every command from the project folder.
 
 ```sh
-python3 token_tracker.py --summary              # tokens per day and model
-python3 -m plots.daily_tokens                   # token chart
-python3 emissions.py                            # electricity and emissions, all history
-python3 emissions.py --by day --csv out.csv     # per day, as CSV for the charts below
-python3 -m plots.energy_by_day                  # electricity chart, reads out.csv
-python3 -m plots.co2_by_day                     # emissions chart, reads out.csv
+node local/cli.ts summary                     # tokens per day and model
+node local/cli.ts report                      # electricity and emissions per method, with the range
+node local/cli.ts report --by day --csv out.csv
+node local/cli.ts html                        # footprint.html: totals and weekly charts
 ```
 
-The hook never reports errors to Claude Code, so check `--summary` now and then to confirm today is recorded.
-
-`emissions.py` options (`--help` lists all):
+Options for `report` and `html` (`--help` lists them all):
 
 ```sh
---by day | model                 # one block per day or per model
+--by total | day | model                      # report only
 --from 2026-11-01 --to 2026-11-30
---cache full                     # Watershed: no discount for cached tokens
---grid 282 --grid-market 141     # Watershed: your grid factors, gCO2e/kWh
+--cache full                                  # Watershed: no discount for cached tokens
+--grid 282 --grid-market 141                  # Watershed: your grid factors, gCO2e/kWh
 ```
 
-Charts are saved to `charts/` (`daily_tokens.png`, `energy_by_day.png`, `co2_by_day.png`) and overwritten on each run. `energy_by_day` and `co2_by_day` read `out.csv` by default, or the CSV passed as argument; re-run `emissions.py --by day --csv out.csv` for fresh numbers. Couch is absent from the emissions chart: it estimates electricity only.
+Usage is stored in `token-usage.db` at the project root, or in the file named by `CLAUDE_TOKEN_DB`. The hook never reports errors to Claude Code, so check `summary` now and then to confirm today is recorded.
 
 ## Methods
 
@@ -65,31 +64,32 @@ Charts are saved to `charts/` (`daily_tokens.png`, `energy_by_day.png`, `co2_by_
 | `claudecarbon` (ClaudeCarbon) | yes | location-based, 384 g/kWh | no |
 | `watershed-hyperscaler`, `-unknown`, `-simplified` (Watershed white paper) | yes | location- and market-based, 341 g/kWh by default | yes |
 
-Each method is one file in `methods/` with its source, factors and formula at the top. To add one, create `methods/<name>.py` with `estimates(counts_by_model, opts)` and add it to `MODULES` in `methods/__init__.py`.
+Every report shows each method and the range from lowest to highest. Watershed is the reference figure: it is the only method that covers embodied and training emissions and market-based grid factors.
+
+Each method is one file in `methods/` with its source, factors and formula at the top. These TypeScript files are the reference. The shared pipeline has a copy in `pipeline/rules/`, and `node tools/parity.ts` fails if the two disagree. To add a method, create `methods/<name>.ts` exporting `estimates(countsByModel, opts)`, add it to `MODULES` in `methods/index.ts`, then add its factors and formulas to the rules.
 
 ## Files
 
-| File | Role |
+| Path | Role |
 |---|---|
-| `usage_store.py` | The usage store: records transcripts, returns token counts |
-| `token_tracker.py` | Hook entry point; `--backfill`, `--summary`, `--export-csv FILE` |
-| `emissions.py` | Estimates per method |
-| `plots/` | Charts (`daily_tokens.py`, `energy_by_day.py`, `co2_by_day.py`); `style.py` holds their shared look |
-| `methods/` | One file per method; `tokens.py` defines the token types |
-| `tests/` | Tests: `python3 -m unittest` |
+| `methods/` | Estimation methods; `tokens.ts` defines the token types |
+| `local/` | Your own footprint: `cli.ts` (commands), `store.ts` (usage store), `transcripts.ts`, `report.ts`, `html.ts` |
+| `pipeline/` | Shared pipeline: collector, Prometheus rules, Grafana dashboard. Configuration only |
+| `tools/` | Checks and generators for the pipeline: `parity.ts`, `e2e.ts`, `promtool.ts`, `send-events.ts`, `reconcile.ts`, `dashboard.ts` |
+| `tests/` | Tests: `npm test` |
 | `GLOSSARY.md` | Domain terms |
 | `METHODS_COMPARISON.md` | The three methods compared |
 
-`token-usage.db`, `*.csv` and `charts/` hold your own usage and are git-ignored.
+`token-usage.db`, `*.csv`, `footprint.html` and `pipeline/.env` hold your own data or secrets and are git-ignored.
 
 ## Token types
 
 - **input**: new prompt tokens
 - **output**: tokens Claude wrote
 - **cache write** (`cache_creation_input_tokens`): prompt tokens written to the cache
-- **cache read** (`cache_read_input_tokens`): prompt tokens reused from the cache, by far the largest share; how a method weights them moves the result most
+- **cache read** (`cache_read_input_tokens`): prompt tokens reused from the cache. They are by far the largest share, so how a method weights them moves the result most.
 
 ## Notes
 
 - Days are UTC.
-- Estimates rest on public figures, not measurements: use them to compare days, models and methods.
+- Estimates rest on public figures, not measurements. Use them to compare days, models and methods.

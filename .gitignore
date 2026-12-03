@@ -14,3 +14,4 @@ node_modules/
 # Pipeline secrets
 pipeline/.env
 pipeline/tests/.generated/
+footprint.html
