@@ -149,10 +149,8 @@ async function checkDashboard(): Promise<void> {
   check("Grafana serves the provisioned dashboard", !!dash);
   if (!dash) return;
   const vars: [RegExp, string][] = [
-    [/\$__range/g, "1h"], [/\$__interval/g, "1m"], [/\$team/g, ".*"], [/\$model/g, ".*"],
-    [/\$method/g, "watershed-hyperscaler"], [/\$cache/g, "discount"], [/\$engineers/g, "1"],
+    [/\$__range/g, "1h"], [/\$__interval/g, "1m"], [/\$team/g, ".*"],
   ];
-  const mayBeEmpty = /sonnet fallback/; // empty unless a model name has no known family
   const empty: string[] = [];
   const perPerson: string[] = [];
   let n = 0;
@@ -166,7 +164,7 @@ async function checkDashboard(): Promise<void> {
         : `${PROMETHEUS}/api/v1/query_range?query=${encodeURIComponent(expr)}&start=${end - 3600}&end=${end}&step=60`;
       const body = (await (await fetch(url)).json()) as { status: string; data?: { result: { metric: Record<string, string> }[] } };
       const result = body.status === "success" ? body.data!.result : [];
-      if (!result.length && !mayBeEmpty.test(panel.title)) empty.push(`${panel.title}: ${t.expr}`);
+      if (!result.length) empty.push(`${panel.title}: ${t.expr}`);
       if (result.some((r) => "user" in r.metric)) perPerson.push(`${panel.title}: ${t.expr}`);
     }
   }
