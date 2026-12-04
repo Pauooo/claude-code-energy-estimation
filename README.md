@@ -43,13 +43,14 @@ Run every command from the project folder.
 node local/cli.ts summary                     # tokens per day and model
 node local/cli.ts report                      # electricity and emissions per method, with the range
 node local/cli.ts report --by day --csv out.csv
-node local/cli.ts html                        # footprint.html: totals and weekly charts
+node local/cli.ts html                        # footprint.html: totals and daily charts (--per week for weekly)
 ```
 
 Options for `report` and `html` (`--help` lists them all):
 
 ```sh
 --by total | day | model                      # report only
+--per day | week                              # html only: one bar per day (default) or per week
 --from 2026-11-01 --to 2026-11-30
 --cache full                                  # Watershed: no discount for cached tokens
 --grid 282 --grid-market 141                  # Watershed: your grid factors, gCO2e/kWh

@@ -1,6 +1,7 @@
 /**
  * Personal footprint as one self-contained HTML page: no scripts, no network,
- * charts drawn as inline SVG. Weeks start on Monday (UTC).
+ * charts drawn as inline SVG. One bar per day with usage, or per week
+ * (weeks start on Monday, UTC).
  */
 import * as claudecarbon from "../methods/claudecarbon.ts";
 import { family } from "../methods/claudecarbon.ts";
@@ -18,17 +19,19 @@ export function weekOf(day: string): string {
   return d.toISOString().slice(0, 10);
 }
 
-/** Merge per-day counts into per-week counts. */
-export function byWeek(days: GroupedCounts): Record<string, CountsByModel> {
-  const weeks: Record<string, CountsByModel> = {};
+export type Period = "day" | "week";
+
+/** Merge per-day counts into per-period counts, keyed by the period's first day. */
+export function byPeriod(days: GroupedCounts, per: Period): Record<string, CountsByModel> {
+  const periods: Record<string, CountsByModel> = {};
   for (const [day, models] of Object.entries(days)) {
-    const w = (weeks[weekOf(day)] ??= {});
+    const p = (periods[per === "week" ? weekOf(day) : day] ??= {});
     for (const [model, c] of Object.entries(models)) {
-      const t = (w[model] ??= { input: 0, output: 0, cache_write: 0, cache_read: 0 });
+      const t = (p[model] ??= { input: 0, output: 0, cache_write: 0, cache_read: 0 });
       for (const k of TOKEN_TYPES) t[k] += c[k];
     }
   }
-  return weeks;
+  return periods;
 }
 
 const COLORS = ["#2f6f4f", "#7fb069", "#e6aa68", "#ca3c25", "#4c6085", "#9a8c98", "#5c946e", "#d1b490"];
@@ -40,17 +43,17 @@ const two = (v: number | undefined) => (v === undefined ? "–" : v.toLocaleStri
 type Series = { name: string; values: number[]; color?: string };
 const AVERAGE_COLOR = "#1d2a22";
 
-/** Mean of the methods, week by week. */
+/** Mean of the methods, period by period. */
 function averageOf(series: Series[]): Series {
   const n = series.length;
   const values = (series[0]?.values ?? []).map((_, i) => series.reduce((a, s) => a + s.values[i], 0) / n);
   return { name: "average of methods", values, color: AVERAGE_COLOR };
 }
 
-/** The same value in every week: the mean of the weekly totals. */
-function weeklyAverage(series: Series[], weeks: number): Series {
+/** The same value in every period: the mean of the period totals. */
+function periodAverage(series: Series[], periods: number, per: Period): Series {
   const total = series.reduce((a, s) => a + s.values.reduce((b, v) => b + v, 0), 0);
-  return { name: "weekly average", values: Array(weeks).fill(weeks ? total / weeks : 0), color: AVERAGE_COLOR };
+  return { name: per === "week" ? "weekly average" : "daily average", values: Array(periods).fill(periods ? total / periods : 0), color: AVERAGE_COLOR };
 }
 
 const num = (v: number) => v.toLocaleString("en-US", { maximumFractionDigits: 3 });
@@ -101,7 +104,7 @@ function legend(series: Series[], average?: Series): string {
   return `<p class="legend">${series.map((s, i) => `<span><i style="background:${colorOf(s, i)}"></i>${esc(s.name)}</span>`).join("")}${line}</p>`;
 }
 
-/** The average as a line over the bars, a dot and its value in each week. */
+/** The average as a line over the bars, a dot and its value in each period. */
 function averageLine(labels: string[], average: Series, max: number): string {
   const ih = H - PAD.t - PAD.b;
   const iw = (W - PAD.l - PAD.r) / Math.max(1, labels.length);
@@ -160,11 +163,11 @@ function totalsTable(results: Estimates): string {
   return `<table>${head}${rows.join("")}${rangeRow}</table>`;
 }
 
-export function renderHtml(days: GroupedCounts, opts: MethodOptions, generatedAt = new Date()): string {
-  const weeks = byWeek(days);
-  const labels = Object.keys(weeks).sort();
+export function renderHtml(days: GroupedCounts, opts: MethodOptions, per: Period = "day", generatedAt = new Date()): string {
+  const periods = byPeriod(days, per);
+  const labels = Object.keys(periods).sort();
   const all: CountsByModel = {};
-  for (const w of Object.values(weeks)) {
+  for (const w of Object.values(periods)) {
     for (const [m, t] of Object.entries(w)) {
       const a = (all[m] ??= { input: 0, output: 0, cache_write: 0, cache_read: 0 });
       for (const k of TOKEN_TYPES) a[k] += t[k];
@@ -172,19 +175,19 @@ export function renderHtml(days: GroupedCounts, opts: MethodOptions, generatedAt
   }
   const totals = runMethods(all, opts);
   const tok: TokenCounts = sumModels(all);
-  const perWeek = labels.map((w) => runMethods(weeks[w], opts));
+  const perPeriod = labels.map((p) => runMethods(periods[p], opts));
   const methods = Object.keys(totals);
 
-  const tokenSeries: Series[] = TOKEN_TYPES.map((t) => ({ name: t, values: labels.map((w) => sumModels(weeks[w])[t]) }));
+  const tokenSeries: Series[] = TOKEN_TYPES.map((t) => ({ name: t, values: labels.map((p) => sumModels(periods[p])[t]) }));
   const co2Series: Series[] = methods
     .filter((m) => totals[m].total_loc !== undefined)
-    .map((m) => ({ name: m, values: perWeek.map((r) => r[m].total_loc ?? 0), color: COLORS[methods.indexOf(m) % COLORS.length] }));
-  const kwhSeries: Series[] = methods.map((m, i) => ({ name: m, values: perWeek.map((r) => r[m].kwh ?? 0), color: COLORS[i % COLORS.length] }));
+    .map((m) => ({ name: m, values: perPeriod.map((r) => r[m].total_loc ?? 0), color: COLORS[methods.indexOf(m) % COLORS.length] }));
+  const kwhSeries: Series[] = methods.map((m, i) => ({ name: m, values: perPeriod.map((r) => r[m].kwh ?? 0), color: COLORS[i % COLORS.length] }));
   const families = ["opus", "sonnet", "haiku"] as const;
   const mixSeries: Series[] = families.map((f) => ({
     name: f,
-    values: labels.map((w) => {
-      const entries = Object.entries(weeks[w]);
+    values: labels.map((p) => {
+      const entries = Object.entries(periods[p]);
       const sum = (es: typeof entries) => es.reduce((a, [, t]) => a + TOKEN_TYPES.reduce((b, k) => b + t[k], 0), 0);
       const total = sum(entries);
       return total ? (100 * sum(entries.filter(([m]) => family(m) === f))) / total : 0;
@@ -211,15 +214,15 @@ ${methodNotes("kwh", opts)}
 <h2>Totals per method</h2>
 ${totalsTable(totals)}
 <p class="note">kg = kgCO2e, – = not covered by the method. Watershed is the reference figure: the only method with embodied, training and market-based emissions. Watershed cache treatment: ${opts.cache}.</p>
-<h2>Tokens per week</h2>
-${stackedBars(labels, tokenSeries, weeklyAverage(tokenSeries, labels.length))}
-<p class="note">Dashed line: average tokens per week over the period.</p>
-<h2>Electricity per week (kWh)</h2>
+<h2>Tokens per ${per}</h2>
+${stackedBars(labels, tokenSeries, periodAverage(tokenSeries, labels.length, per))}
+<p class="note">${per === "week" ? "Weeks start on Monday (UTC)" : "Only days with usage are shown (UTC)"}. Dashed line: average tokens per ${per === "week" ? "week" : "day with usage"} over the period.</p>
+<h2>Electricity per ${per} (kWh)</h2>
 ${groupedBars(labels, kwhSeries, averageOf(kwhSeries))}
-<p class="note">Dashed line: average of the ${kwhSeries.length} methods each week. The methods are explained at the top of the page.</p>
-<h2>Emissions per week (kgCO2e, location-based, incl. embodied and training)</h2>
+<p class="note">Dashed line: average of the ${kwhSeries.length} methods each ${per}. The methods are explained at the top of the page.</p>
+<h2>Emissions per ${per} (kgCO2e, location-based, incl. embodied and training)</h2>
 ${groupedBars(labels, co2Series, averageOf(co2Series))}
-<p class="note">Dashed line: average of the ${co2Series.length} methods each week. Couch estimates electricity only, so it is absent here.</p>
+<p class="note">Dashed line: average of the ${co2Series.length} methods each ${per}. Couch estimates electricity only, so it is absent here.</p>
 ${methodNotes("total_loc", opts)}
 <h2>Model mix (% of tokens)</h2>
 ${stackedBars(labels, mixSeries)}

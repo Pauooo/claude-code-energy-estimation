@@ -17,11 +17,12 @@
  *   --cache discount|full       Watershed: how cached tokens count (default discount)
  *   --grid N --grid-market N    Watershed: your grid factors, gCO2e/kWh
  *   --csv FILE                  report only: also write the results as CSV
+ *   --per day|week              html only: one bar per day or per week (default day)
  */
 import { readFileSync, writeFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import type { CacheTreatment, MethodOptions } from "../methods/index.ts";
-import { renderHtml } from "./html.ts";
+import { renderHtml, type Period } from "./html.ts";
 import { addHook, removeHook, settingsPath, updateSettingsFile } from "./install.ts";
 import { buildReport, csvRows, formatReport } from "./report.ts";
 import { UsageStore, type GroupBy } from "./store.ts";
@@ -71,6 +72,7 @@ function main(argv: string[]): void {
       grid: { type: "string" },
       "grid-market": { type: "string" },
       csv: { type: "string" },
+      per: { type: "string", default: "day" },
       help: { type: "boolean", short: "h" },
     },
   });
@@ -81,6 +83,7 @@ function main(argv: string[]): void {
   }
   if (!["discount", "full"].includes(values.cache!)) throw new Error("--cache must be discount or full");
   if (!["total", "day", "model"].includes(values.by!)) throw new Error("--by must be total, day or model");
+  if (!["day", "week"].includes(values.per!)) throw new Error("--per must be day or week");
   const opts: MethodOptions = {
     cache: values.cache as CacheTreatment,
     grid: values.grid === undefined ? undefined : Number(values.grid),
@@ -132,7 +135,7 @@ function main(argv: string[]): void {
       const out = arg ?? "footprint.html";
       const days = withStore((s) => s.tokenCounts("day", range));
       if (!Object.keys(days).length) throw new Error("No usage in that range. To import past sessions: node local/cli.ts import");
-      writeFileSync(out, renderHtml(days, opts));
+      writeFileSync(out, renderHtml(days, opts, values.per as Period));
       console.log(`Wrote ${out}`);
       return;
     }
