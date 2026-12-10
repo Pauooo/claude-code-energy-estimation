@@ -200,11 +200,11 @@ groups:
       - record: ai_factor_grid_g_per_kwh
         expr: vector(341)
         labels: { method: watershed-simplified, basis: market }
-      # Watershed simplified tier: the paper's example has no embodied factor; hyperscaler value used
+      # Watershed simplified tier: the paper's example includes embodied (Table 3); hyperscaler value used
       - record: ai_factor_embodied_kg_per_mtok
         expr: vector(0.017)
         labels: { method: watershed-simplified }
-      # Watershed simplified tier: the paper's example has no training factor; hyperscaler value used
+      # Watershed simplified tier: the paper's example includes training (Table 3); hyperscaler value used
       - record: ai_factor_training_kg_per_mtok
         expr: vector(0.1)
         labels: { method: watershed-simplified }

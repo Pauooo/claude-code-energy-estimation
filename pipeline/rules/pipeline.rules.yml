@@ -96,6 +96,18 @@ groups:
           ) / 1e6
         labels: { scheme: watershed, cache: full }
 
+      # Watershed embodied and training: every token, unweighted, in million
+      # tokens. The paper defines both on (I + O) and its denominators count all
+      # tokens served, so the cache weights above apply to electricity only. The
+      # same value is recorded once per cache treatment so the series line up
+      # with the kWh series for total_loc.
+      - record: ai_all_mtok
+        expr: |
+          label_replace(sum by (user, team, tool, source, model) (ai_tokens_increment) / 1e6, "cache", "discount", "", "")
+          or
+          label_replace(sum by (user, team, tool, source, model) (ai_tokens_increment) / 1e6, "cache", "full", "", "")
+        labels: { scheme: watershed }
+
       # watershed-hyperscaler: kWh = (weighted input MTok x EI_in + output MTok x EI_out) x PUE / 1000, for each cache treatment.
       - record: ai_estimate_increment
         expr: |
@@ -109,13 +121,13 @@ groups:
         labels: { method: watershed-hyperscaler, quantity: kwh }
       - record: ai_estimate_increment
         expr: |
-          sum by (user, team, tool, source, model, cache) (ai_weighted_mtok{scheme="watershed"})
+          sum by (user, team, tool, source, model, cache) (ai_all_mtok{scheme="watershed"})
           * on () group_left ()
           last_over_time(ai_factor_embodied_kg_per_mtok{method="watershed-hyperscaler"}[30d])
         labels: { method: watershed-hyperscaler, quantity: embodied }
       - record: ai_estimate_increment
         expr: |
-          sum by (user, team, tool, source, model, cache) (ai_weighted_mtok{scheme="watershed"})
+          sum by (user, team, tool, source, model, cache) (ai_all_mtok{scheme="watershed"})
           * on () group_left ()
           last_over_time(ai_factor_training_kg_per_mtok{method="watershed-hyperscaler"}[30d])
         labels: { method: watershed-hyperscaler, quantity: training }
@@ -133,13 +145,13 @@ groups:
         labels: { method: watershed-unknown, quantity: kwh }
       - record: ai_estimate_increment
         expr: |
-          sum by (user, team, tool, source, model, cache) (ai_weighted_mtok{scheme="watershed"})
+          sum by (user, team, tool, source, model, cache) (ai_all_mtok{scheme="watershed"})
           * on () group_left ()
           last_over_time(ai_factor_embodied_kg_per_mtok{method="watershed-unknown"}[30d])
         labels: { method: watershed-unknown, quantity: embodied }
       - record: ai_estimate_increment
         expr: |
-          sum by (user, team, tool, source, model, cache) (ai_weighted_mtok{scheme="watershed"})
+          sum by (user, team, tool, source, model, cache) (ai_all_mtok{scheme="watershed"})
           * on () group_left ()
           last_over_time(ai_factor_training_kg_per_mtok{method="watershed-unknown"}[30d])
         labels: { method: watershed-unknown, quantity: training }
@@ -157,13 +169,13 @@ groups:
         labels: { method: watershed-simplified, quantity: kwh }
       - record: ai_estimate_increment
         expr: |
-          sum by (user, team, tool, source, model, cache) (ai_weighted_mtok{scheme="watershed"})
+          sum by (user, team, tool, source, model, cache) (ai_all_mtok{scheme="watershed"})
           * on () group_left ()
           last_over_time(ai_factor_embodied_kg_per_mtok{method="watershed-simplified"}[30d])
         labels: { method: watershed-simplified, quantity: embodied }
       - record: ai_estimate_increment
         expr: |
-          sum by (user, team, tool, source, model, cache) (ai_weighted_mtok{scheme="watershed"})
+          sum by (user, team, tool, source, model, cache) (ai_all_mtok{scheme="watershed"})
           * on () group_left ()
           last_over_time(ai_factor_training_kg_per_mtok{method="watershed-simplified"}[30d])
         labels: { method: watershed-simplified, quantity: training }

@@ -14,7 +14,7 @@
  * Options for report and html:
  *   --by total|day|model        one block per day or model (report only; default total)
  *   --from YYYY-MM-DD --to YYYY-MM-DD
- *   --cache discount|full       Watershed: how cached tokens count (default discount)
+ *   --cache discount|full       Watershed electricity: how cached tokens count (default discount)
  *   --grid N --grid-market N    Watershed: your grid factors, gCO2e/kWh
  *   --csv FILE                  report only: also write the results as CSV
  *   --per day|week              html only: one bar per day or per week (default day)

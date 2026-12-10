@@ -52,7 +52,7 @@ Options for `report` and `html` (`--help` lists them all):
 --by total | day | model                      # report only
 --per day | week                              # html only: one bar per day (default) or per week
 --from 2026-11-01 --to 2026-11-30
---cache full                                  # Watershed: no discount for cached tokens
+--cache full                                  # Watershed electricity: cached tokens count as normal input (naive; the paper says to discount them)
 --grid 282 --grid-market 141                  # Watershed: your grid factors, gCO2e/kWh
 ```
 
