@@ -12,7 +12,7 @@ import { TOKEN_TYPES, type CountsByModel, type TokenCounts } from "./tokens.ts";
 
 export const J_PER_TOKEN = { haiku: 0.3, sonnet: 1.0, opus: 2.0 };
 export type Family = keyof typeof J_PER_TOKEN;
-export const DEFAULT_FAMILY: Family = "sonnet"; // used when the model name matches none of the above
+export const DEFAULT_FAMILY: Family = "sonnet"; // this project's choice for model names that match none of the above (not in ClaudeCarbon's methodology)
 export const PUE = 1.2;
 export const GRID = 384; // gCO2e/kWh, US average (EPA 2024)
 // How much a token of each type counts (Anthropic price ratios for the cache).

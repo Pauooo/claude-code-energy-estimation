@@ -8,12 +8,19 @@
  *     Embodied kgCO2e    = E_emb   x (I + O)        [per MTok]
  *     Training kgCO2e    = E_train x (I + O)        [reported separately]
  *
- * The paper gives no factor for cached tokens. Options used here:
- *   opts.cache        "discount" (0.1x read, 1.25x write, as Couch and ClaudeCarbon)
- *                     or "full" (cached tokens count as normal input)
+ * The paper gives no factor for cached tokens; footnote 54 says the prefill
+ * term should be discounted for cache hits. Options used here:
+ *   opts.cache        "discount" (0.1x read, 1.25x write: the magnitudes are
+ *                     borrowed from Couch and ClaudeCarbon, not from Watershed)
+ *                     or "full" (naive: cached tokens count as normal input;
+ *                     footnote 54 says this overstates agentic workloads)
  *   opts.grid         location-based gCO2e/kWh (default: the variant's grid)
  *   opts.gridMarket   market-based gCO2e/kWh (default: same as location, as the paper says)
- * Cached tokens are weighted the same way for embodied and training.
+ * The cache weights apply to electricity only. Embodied and training use every
+ * token, unweighted (I = input + cache_write + cache_read), because the paper
+ * defines them per token on (I + O) and its denominators (2.4 B tokens per
+ * accelerator-year, 10^14 lifetime tokens) count all tokens served. The paper
+ * gives no cache rule for these two lines, so this is the literal reading.
  */
 import type { CacheTreatment, Estimate, Estimates, MethodOptions } from "./types.ts";
 import { M, sumModels, type CountsByModel, type TokenCounts } from "./tokens.ts";
@@ -39,7 +46,8 @@ export const VARIANTS: Record<string, Variant> = {
     grid: 341, e_emb: 0.025, e_train: 0.5,
   },
   // Simplified tier: one blended factor, US-average PUE (LBNL). The paper's
-  // simplified example has no embodied/training; hyperscaler values used here.
+  // simplified example includes embodied and training (Table 3, "Estimated" /
+  // "Approximated"; its 9.1 t total needs them). Hyperscaler values used here.
   "watershed-simplified": {
     ei_in: 800, ei_out: 800, pue: 1.45,
     grid: 341, e_emb: 0.017, e_train: 0.1,
@@ -65,7 +73,8 @@ export function estimate(
   const i = tok.input + w.cache_write * tok.cache_write + w.cache_read * tok.cache_read;
   const o = tok.output;
   const kwh = ((((i * f.ei_in + o * f.ei_out) / M) * f.pue) / 1000);
-  const mtok = (i + o) / M;
+  // Embodied and training: all tokens, not cache-weighted (see header).
+  const mtok = (tok.input + tok.cache_write + tok.cache_read + o) / M;
   return {
     kwh,
     op_loc: (kwh * giLoc) / 1000,

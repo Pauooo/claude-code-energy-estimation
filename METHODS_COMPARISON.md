@@ -37,16 +37,16 @@
    | Embodied hardware E_emb | 0.017 kgCO2e/MTok | 0.025 kgCO2e/MTok |
    | Training E_train | 0.1 kgCO2e/MTok | 0.5 kgCO2e/MTok |
 
-   Where the factors come from: EI_in is the 0.24 Wh median Gemini prompt (Google, Elsworth et al. 2025), an assumed 500-token prompt, and a 3:1 decode-to-prefill energy ratio (Splitwise, Patel et al. 2024). Embodied: H100 at 164 kgCO2e, 4-year life, 50% utilisation, 2.4 billion tokens per accelerator-year, plus 25-40% for hosts, racks and buildings. Training: 10,000 tCO2e (scaled from the Llama 3.3 model card) spread over 10^14 lifetime tokens.
+   Where the factors come from: EI_in is the 0.24 Wh median Gemini prompt (Google, Elsworth et al. 2025), an assumed 500-token prompt, and a 3:1 decode-to-prefill energy ratio (Splitwise, Patel et al. 2024). Embodied: H100 at 164 kgCO2e, 4-year life, 50% utilisation, 2.4 billion tokens per accelerator-year, plus 25-40% for hosts, racks and buildings. The paper does not show the calculation, and 0.017 cannot be reproduced from these inputs: 164 kg / 4 yr / 2,400 MTok = 0.017 *before* the 25-40% uplift, 0.021-0.024 after it. Training: 10,000 tCO2e (scaled from the Llama 3.3 model card) spread over 10^14 lifetime tokens.
 
    A "simplified" variant uses one blended factor of 0.80 Wh / 1k tokens, PUE 1.45 (US average, LBNL) and 341 gCO2e/kWh.
 3. **Provider Tier.** Use the provider's own kgCO2e/MTok. Only Google publishes anything close (0.24 Wh and 0.03 gCO2e per median Gemini prompt).
 
-**Cached tokens.** No default factor. Footnote 54 says that where cache hits are reported, the prefill term "can be disaggregated" because cached input costs less energy, and that a blended factor overstates agentic workloads. Footnote 48 adds that constant per-token factors undercount long-context work.
+**Cached tokens.** No default factor and no default magnitude. Footnote 54 says that where cache hits are reported, the prefill term "can be disaggregated" because cached input costs less energy, and that a blended factor overstates agentic workloads. Footnote 48 adds that constant per-token factors undercount long-context work.
 
-**Worked example (fictional company, $100k/yr, 17,600 MTok).** Spend Tier 13.4 t; simplified Activity 9.1 t; detailed Activity 5.4 t location-based and 3.7 t market-based, plus 1.8 t training; Provider Tier 4.5 t / 3.2 t. Training is 32-56% of the total, and its share depends heavily on the lifetime-token guess (5-83% between 10^13 and 10^15).
+**Worked example (fictional company, $100k/yr, 17,600 MTok).** Spend Tier 13.4 t; simplified Activity 9.1 t; detailed Activity 5.4 t location-based and 3.7 t market-based; Provider Tier 4.5 t / 3.2 t. The Activity totals already include embodied and the 1.8 t of training: operational + embodied alone comes to 3.75 t / 2.03 t, and 1.8 t is 32% of 5.5 t and 47% of 3.8 t, the shares the paper gives (p. 30). The simplified 9.1 t likewise needs embodied and training (6.96 + 0.30 + 1.76 t). Both Activity examples use **PUE 1.45** (US average, LBNL), not the hyperscaler 1.10, and the detailed one uses an eGRID RFCE grid factor (282 g/kWh location-based, 141 market-based), so the `watershed-hyperscaler` variant (PUE 1.10, 341 g/kWh) will not reproduce them. Training is 32-56% of the total, and its share depends heavily on the lifetime-token guess (5-83% between 10^13 and 10^15).
 
-**Stated limitations.** Public benchmarks may overstate production inference energy by 4-20× because they ignore batching and caching (Oviedo et al. 2026). Frontier providers disclose almost nothing. Training amortisation and the location- vs market-based grid choice are unsettled.
+**Stated limitations.** Non-production benchmarks may overstate production inference energy by 4-20×, mainly because they assume batch size one and omit production optimisations such as batching, KV caching, speculative decoding and hardware co-design (Oviedo et al. 2026, which studies open-weight models). Frontier providers disclose almost nothing. Training amortisation and the location- vs market-based grid choice are unsettled.
 
 ---
 
@@ -85,7 +85,7 @@
 
 **Method.**
 
-1. **Tokens.** Without API data the app estimates them: `tokens = characters / 4` and `output = input × 2.5`. When API usage fields are available, it weights cache tokens: `effective input = input + 0.1 × cache_read + 1.25 × cache_create`, again from Anthropic's price ratios.
+1. **Tokens.** Without usage data the app estimates them: `tokens = characters / 4` and `output = input × 2.5` (`Methodology.json` sets 4.0 instead). The app also reads the usage fields of Claude Code's local session logs, and then weights cache tokens: `effective input = input + 0.1 × cache_read + 1.25 × cache_create`, again from Anthropic's price ratios.
 2. **One energy factor per model, the same for input and output:**
 
    | Model | J/token | Wh per MTok (before PUE) | Confidence |
@@ -97,7 +97,7 @@
 3. `Wh = tokens × J/token × PUE / 3600`, with **PUE = 1.2**.
 4. `gCO2e = Wh × 384 / 1000`, using **384 gCO2e/kWh** (US grid average, EPA 2024, location-based, no renewable credits).
 
-**Stated accuracy.** Within 2-4× either way; the order of magnitude is reliable but absolute values are not. The token estimate alone is ±30-50%. The authors say not to use it for offsets or compliance reporting.
+**Stated accuracy.** Within 2-4× either way (elsewhere the same document says 2-5×, and "2× too high or 2× too low"); the order of magnitude is reliable but absolute values are not. The token estimate alone is ±30-50%. The authors say not to use it for offsets or compliance reporting.
 
 ---
 
@@ -113,13 +113,13 @@
 | Per-model factors | Recommended, but defaults are generic | No, one set taken from GPT-4o | Yes: Haiku 0.3 / Sonnet 1 / Opus 2 J/token |
 | Input energy, Wh/MTok incl. PUE | 352 (hyperscaler) / 1,092 (unknown) | 390 (no PUE stated) | 667 (Opus), 333 (Sonnet), 100 (Haiku) |
 | Output energy, Wh/MTok incl. PUE | 1,056 / 3,276 | 1,950 | Same as input |
-| Cache read | No default; says to discount cached input | 0.1 × input = 39 Wh/MTok | 0.1 × input |
+| Cache read | No default; says to discount cached input (this project borrows 0.1× from B and C) | 0.1 × input = 39 Wh/MTok | 0.1 × input |
 | Cache write | No default | 1.25 × input ≈ 490 Wh/MTok | 1.25 × input |
 | PUE | 1.10 hyperscaler / 1.56 unknown / 1.45 simplified | Not applied | 1.2 |
-| Grid intensity | Regional factor; 341 g/kWh US fallback; market-based reported too | None | 384 g/kWh, US average |
+| Grid intensity | Regional factor (this project defaults to the 341 g/kWh US fallback); market-based reported too | None | 384 g/kWh, US average |
 | Host, idle capacity | Inside the boundary (partly through the Gemini base number) | Not discussed | Not included |
-| Embodied hardware | 0.017-0.025 kgCO2e/MTok | No | No |
-| Training | Separate line, 0.1-0.5 kgCO2e/MTok | No | No |
+| Embodied hardware | 0.017-0.025 kgCO2e/MTok of all tokens | No | No |
+| Training | Separate line, 0.1-0.5 kgCO2e/MTok of all tokens | No | No |
 | Where the base number comes from | Google's measured Gemini median prompt (0.24 Wh) | Epoch AI modelled GPT-4o queries | Research range for "similar-scale" LLMs, scaled by price |
 | Stated uncertainty | Orders of magnitude between published studies; benchmarks 4-20× too high | "Napkin math"; chooses the pessimistic case on purpose | 2-4× either way |
 
@@ -137,4 +137,5 @@
 1. How to treat cache reads. Every source uses Anthropic's 0.1× price ratio or nothing; none has a measured value.
 2. Whether to use model-specific factors (C) or one set for all models (A, B).
 3. Which grid factor to use: US average (341 or 384 g/kWh), a regional factor, or market-based.
-4. Whether to add A's embodied and training lines for a full footprint.
+4. Whether to add A's embodied and training lines for a full footprint. This project computes them on all tokens, unweighted, as the paper defines them on (I + O); the paper gives no cache rule for them.
+5. Which model family to assume for unknown model names. The `claudecarbon` method uses Sonnet; this is this project's choice, not ClaudeCarbon's.
