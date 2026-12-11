@@ -7,6 +7,9 @@
 
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
+import {
+  EV_KWH_PER_KM, EV_NOTE, FRIDGE_KWH_PER_DAY, FRIDGE_NOTE, PARIS_STRASBOURG_KG, PARIS_STRASBOURG_NOTE, TGV_KG_PER_KM, TGV_NOTE,
+} from "../methods/comparisons.ts";
 import { REPO } from "./promtool.ts";
 
 export const OUT = join(REPO, "pipeline", "grafana", "dashboards", "claude-energy.json");
@@ -25,6 +28,7 @@ const METHOD_COLORS: Record<string, string> = {
   "watershed-unknown": "#ca3c25", "watershed-simplified": "#4c6085",
 };
 const KG = "suffix: kgCO2e";
+const REFERENCE_COLOR = "#5794f2";
 
 /** One value per method for a quantity over the range or one bar. */
 const perMethod = (quantity: string, window: string) =>
@@ -50,20 +54,38 @@ const targets = (ts: Target[]) =>
     format: t.format ?? "time_series",
   }));
 
-function stat(title: string, x: number, expr: string, unit: string, decimals: number, description: string): Panel {
+/** The same total restated as an everyday comparison, shown under the stat's own value. */
+type Equivalent = { name: string; perKm: number };
+
+function stat(title: string, x: number, expr: string, unit: string, decimals: number, description: string, equivalent?: Equivalent): Panel {
+  const value = `${expr} or vector(0)`;
   return {
     id: nextId++, type: "stat", title, description, datasource: DS,
     gridPos: { x, y: 0, w: 6, h: 5 },
-    targets: targets([{ expr: `${expr} or vector(0)`, instant: true }]),
-    fieldConfig: { defaults: { unit, decimals, color: { mode: "fixed", fixedColor: "#2f6f4f" } }, overrides: [] },
-    options: { textMode: "value", colorMode: "value", graphMode: "none", justifyMode: "center", reduceOptions: { calcs: ["lastNotNull"], fields: "", values: false } },
+    targets: targets([
+      { expr: value, legendFormat: equivalent ? "total" : "__auto", instant: true },
+      ...(equivalent ? [{ expr: `(${value}) / ${equivalent.perKm}`, legendFormat: equivalent.name, instant: true }] : []),
+    ]),
+    fieldConfig: {
+      defaults: { unit, decimals, color: { mode: "fixed", fixedColor: "#2f6f4f" } },
+      overrides: equivalent
+        ? [{ matcher: { id: "byName", options: equivalent.name }, properties: [{ id: "unit", value: "lengthkm" }, { id: "decimals", value: 0 }] }]
+        : [],
+    },
+    options: {
+      textMode: equivalent ? "value_and_name" : "value", colorMode: "value", graphMode: "none", justifyMode: "center",
+      orientation: "vertical", reduceOptions: { calcs: ["lastNotNull"], fields: "", values: false },
+    },
   };
 }
 
+/** A dashed horizontal line on a bar chart at an everyday value. */
+type Reference = { value: number; note: string };
+
 /** Grouped bars per day, one per method, plus a dark bar for the average of the methods. */
-function perDay(title: string, x: number, quantity: string, unit: string, description: string): Panel {
+function perDay(title: string, x: number, quantity: string, unit: string, description: string, reference: Reference): Panel {
   return {
-    id: nextId++, type: "barchart", title, description, datasource: DS,
+    id: nextId++, type: "barchart", title, description: `${reference.note}\n\n${description}`, datasource: DS,
     gridPos: { x, y: 5, w: 12, h: 10 },
     interval: "1d",
     targets: targets([
@@ -72,7 +94,12 @@ function perDay(title: string, x: number, quantity: string, unit: string, descri
     ]),
     transformations: [{ id: "joinByField", options: { byField: "Time", mode: "outer" } }],
     fieldConfig: {
-      defaults: { unit, custom: { fillOpacity: 90, lineWidth: 0 } },
+      defaults: {
+        unit,
+        // The soft maximum keeps the line on screen when every bar is below it.
+        custom: { fillOpacity: 90, lineWidth: 0, axisSoftMax: reference.value, thresholdsStyle: { mode: "dashed" } },
+        thresholds: { mode: "absolute", steps: [{ color: "transparent", value: null }, { color: REFERENCE_COLOR, value: reference.value }] },
+      },
       overrides: [
         ...Object.entries({ ...METHOD_COLORS, [AVERAGE]: AVERAGE_COLOR }).map(([name, color]) => ({
           matcher: { id: "byName", options: name }, properties: [{ id: "color", value: { mode: "fixed", fixedColor: color } }],
@@ -104,11 +131,19 @@ export function buildDashboard(): object {
     stat("Tokens", 6, `sum(sum_over_time(ai_tokens_increment{${SEL}}[$__range]))`, "short", 1,
       "Input, output, cache write and cache read tokens in the selected range."),
     stat("Electricity (average of 5 methods)", 12, `avg(${perMethod("kwh", "$__range")})`, "kwatth", 3,
-      "Mean of the 5 methods' electricity estimates. Each method is in the table below."),
+      `Mean of the 5 methods' electricity estimates. Each method is in the table below.\n\nThe second value is the distance an electric car drives on the same electricity, at ${EV_NOTE}.`,
+      { name: "by electric car", perKm: EV_KWH_PER_KM }),
     stat("Emissions (average of 4 methods)", 18, `avg(${perMethod("total_loc", "$__range")})`, KG, 3,
-      "Mean of the 4 methods that estimate emissions (couch does not). Location-based, including embodied and training emissions where the method covers them."),
-    perDay("Electricity per day", 0, "kwh", "kwatth", METHOD_NOTES),
-    perDay("Emissions per day (kgCO2e)", 12, "total_loc", KG, METHOD_NOTES),
+      `Mean of the 4 methods that estimate emissions (couch does not). Location-based, including embodied and training emissions where the method covers them.\n\nThe second value is the distance one passenger travels by TGV for the same emissions, at ${TGV_NOTE}.`,
+      { name: "by TGV", perKm: TGV_KG_PER_KM }),
+    perDay("Electricity per day (dashed line: one EU fridge-freezer)", 0, "kwh", "kwatth", METHOD_NOTES, {
+      value: FRIDGE_KWH_PER_DAY,
+      note: `Dashed line: ${FRIDGE_KWH_PER_DAY.toFixed(2)} kWh/day, ${FRIDGE_NOTE}. The bars add up every contributor in the selected team; the line is one fridge.`,
+    }),
+    perDay("Emissions per day (dashed line: Paris to Strasbourg by TGV)", 12, "total_loc", KG, METHOD_NOTES, {
+      value: PARIS_STRASBOURG_KG,
+      note: `Dashed line: ${PARIS_STRASBOURG_KG} kgCO2e, ${PARIS_STRASBOURG_NOTE}. The bars add up every contributor in the selected team; the line is one trip.`,
+    }),
     {
       id: nextId++, type: "table", title: "Every method for the selected range", description: METHOD_NOTES, datasource: DS,
       gridPos: { x: 0, y: 15, w: 24, h: 7 },

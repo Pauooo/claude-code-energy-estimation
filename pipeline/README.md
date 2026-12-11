@@ -65,6 +65,19 @@ node tools/reconcile.ts --team check-1 ~/.claude/projects/<project>/<session>.js
 
 `grafana/dashboards/claude-energy.json` is generated: edit `tools/dashboard.ts`, then run `node tools/dashboard.ts`. A test fails if the two are out of step.
 
+### Everyday comparisons
+
+The dashboard puts the estimates next to European everyday values. They give a sense of scale and are not part of any method.
+
+| Where | Value | Source |
+|---|---|---|
+| Dashed line on "Electricity per day" | 0.50 kWh/day: the average refrigerator-freezer sold in the EU in 2020 used 181 kWh/a | [European Commission, fridges and freezers](https://energy-efficient-products.ec.europa.eu/ecodesign-and-energy-label/product-list/fridges-and-freezers_en) |
+| Electricity total, in km by electric car | 19.7 kWh/100 km, the ADAC Ecotest average of the electric cars tested in 2023 | [ADAC analysis, via Vision Mobility](https://vision-mobility.de/en/news/adac-analysis-range-of-electric-cars-increases-to-nearly-400-kilometers-304745.html) |
+| Dashed line on "Emissions per day" | 1.4 kgCO2e: one passenger from Paris to Strasbourg by TGV INOUI (451 km), including manufacturing and maintenance | [SNCF Voyageurs, InfoGES methodology, version 2026](https://www.groupe-sncf.com/medias-publics/2024-04/methodologie-generale-infoges.pdf) |
+| Emissions total, in km by TGV | 3.2 gCO2e per passenger-km, TGV INOUI, including manufacturing and maintenance | Same SNCF document |
+
+The bars add up every contributor in the selected team, while each line is one fridge or one trip. The TGV runs on French electricity (51.9 gCO2e/kWh in 2025, per SNCF), while the estimates use 341 or 384 g/kWh. The comparison therefore shows how far the same emissions go by train, not what the same electricity would emit in France.
+
 ## Moving to a shared installation
 
 The same files work on a shared host. What changes:
