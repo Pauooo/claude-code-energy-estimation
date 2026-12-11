@@ -7,6 +7,9 @@ import * as claudecarbon from "../methods/claudecarbon.ts";
 import { family } from "../methods/claudecarbon.ts";
 import { WH_PER_MTOK } from "../methods/couch.ts";
 import { CACHE_WEIGHTS, VARIANTS } from "../methods/watershed.ts";
+import {
+  EV_KWH_PER_KM, EV_NOTE, FRIDGE_KWH_PER_DAY, FRIDGE_NOTE, PARIS_STRASBOURG_KG, PARIS_STRASBOURG_NOTE, TGV_KG_PER_KM, TGV_NOTE,
+} from "../methods/comparisons.ts";
 import { QUANTITIES, range, runMethods, sumModels, TOKEN_TYPES } from "../methods/index.ts";
 import type { CountsByModel, Estimates, MethodOptions, TokenCounts } from "../methods/index.ts";
 import { QUANTITY_LABELS } from "./report.ts";
@@ -42,6 +45,9 @@ const two = (v: number | undefined) => (v === undefined ? "–" : v.toLocaleStri
 
 type Series = { name: string; values: number[]; color?: string };
 const AVERAGE_COLOR = "#1d2a22";
+/** An everyday value drawn as a flat line across a chart. */
+type Reference = { name: string; value: number; unit: string };
+const REFERENCE_COLOR = "#7b2fd0";
 
 /** Mean of the methods, period by period. */
 function averageOf(series: Series[]): Series {
@@ -99,9 +105,26 @@ function axes(labels: string[], max: number): string {
   return ticks.join("") + xl;
 }
 
-function legend(series: Series[], average?: Series): string {
+function legend(series: Series[], average?: Series, reference?: Reference): string {
   const line = average ? `<span><i class="line" style="background:${AVERAGE_COLOR}"></i>${esc(average.name)}</span>` : "";
-  return `<p class="legend">${series.map((s, i) => `<span><i style="background:${colorOf(s, i)}"></i>${esc(s.name)}</span>`).join("")}${line}</p>`;
+  const ref = reference ? `<span><i class="ref"></i>${esc(reference.name)}</span>` : "";
+  return `<p class="legend">${series.map((s, i) => `<span><i style="background:${colorOf(s, i)}"></i>${esc(s.name)}</span>`).join("")}${line}${ref}</p>`;
+}
+
+/** A sentence above the chart: the reference, and the average and busiest period as multiples of it. */
+function referenceCaption(reference: Reference, average: Series, per: string): string {
+  const mean = average.values.reduce((a, v) => a + v, 0) / Math.max(1, average.values.length);
+  const times = (v: number) => `${(v / reference.value).toFixed(1)} times`;
+  return `<p class="ref"><i class="ref"></i>Purple line: ${esc(reference.name)} (${reference.value.toFixed(2)} ${reference.unit}). On average a ${per} here used ${times(mean)} that, and the busiest ${per} ${times(Math.max(...average.values))}.</p>`;
+}
+
+/** The reference as a shaded band from zero up to a thick dashed line, drawn behind the bars. */
+function referenceBand(reference: Reference, max: number): string {
+  const ih = H - PAD.t - PAD.b;
+  const y = PAD.t + ih * (1 - reference.value / max);
+  const title = `<title>${esc(reference.name)}: ${short(reference.value)}</title>`;
+  return `<rect x="${PAD.l}" y="${y}" width="${W - PAD.l - PAD.r}" height="${PAD.t + ih - y}" fill="${REFERENCE_COLOR}" fill-opacity="0.12">${title}</rect>`
+    + `<line x1="${PAD.l}" x2="${W - PAD.r}" y1="${y}" y2="${y}" stroke="${REFERENCE_COLOR}" stroke-width="3" stroke-dasharray="8 4">${title}</line>`;
 }
 
 /** The average as a line over the bars, a dot and its value in each period. */
@@ -135,8 +158,8 @@ function stackedBars(labels: string[], series: Series[], average?: Series): stri
 }
 
 /** One bar per series side by side in each slot: for alternatives that must not be added up, like methods. */
-function groupedBars(labels: string[], series: Series[], average?: Series): string {
-  const max = Math.max(...series.flatMap((s) => s.values), 1e-12);
+function groupedBars(labels: string[], series: Series[], average?: Series, reference?: Reference): string {
+  const max = Math.max(...series.flatMap((s) => s.values), reference?.value ?? 0, 1e-12);
   const ih = H - PAD.t - PAD.b;
   const iw = (W - PAD.l - PAD.r) / Math.max(1, labels.length);
   const bw = (iw * 0.8) / Math.max(1, series.length);
@@ -148,7 +171,26 @@ function groupedBars(labels: string[], series: Series[], average?: Series): stri
     });
   });
   const avg = average ? averageLine(labels, average, max) : "";
-  return `<svg viewBox="0 0 ${W} ${H}">${axes(labels, max)}${rects}${avg}</svg>${legend(series, average)}`;
+  const ref = reference ? referenceBand(reference, max) : "";
+  return `<svg viewBox="0 0 ${W} ${H}">${axes(labels, max)}${ref}${rects}${avg}</svg>${legend(series, average, reference)}`;
+}
+
+/** Mean of the methods that cover the quantity, or undefined if none does. */
+function methodMean(results: Estimates, quantity: "kwh" | "total_loc"): number | undefined {
+  const values = Object.values(results).flatMap((r) => (r[quantity] === undefined ? [] : [r[quantity]]));
+  return values.length ? values.reduce((a, v) => a + v, 0) / values.length : undefined;
+}
+
+/** The totals restated as distances: an electric car for the electricity, the TGV for the emissions. */
+function everydayTerms(results: Estimates): string {
+  const kwh = methodMean(results, "kwh");
+  const kg = methodMean(results, "total_loc");
+  const km = (v: number) => `${Math.round(v).toLocaleString("en-US")} km`;
+  const items = [
+    kwh === undefined ? "" : `<li>Electricity, ${two(kwh)} kWh on average across the methods: the same as driving <b>${km(kwh / EV_KWH_PER_KM)}</b> in an electric car, at ${esc(EV_NOTE)}.</li>`,
+    kg === undefined ? "" : `<li>Emissions, ${two(kg)} kgCO2e on average across the methods: the same as <b>${km(kg / TGV_KG_PER_KM)}</b> by TGV for one passenger, at ${esc(TGV_NOTE)}.</li>`,
+  ];
+  return `<ul>${items.join("")}</ul>`;
 }
 
 function totalsTable(results: Estimates): string {
@@ -194,6 +236,11 @@ export function renderHtml(days: GroupedCounts, opts: MethodOptions, per: Period
     }),
   }));
 
+  const fridge: Reference = per === "week"
+    ? { name: "one EU fridge-freezer for a week", value: 7 * FRIDGE_KWH_PER_DAY, unit: "kWh" }
+    : { name: "one EU fridge-freezer for a day", value: FRIDGE_KWH_PER_DAY, unit: "kWh" };
+  const trip: Reference = { name: "Paris to Strasbourg by TGV", value: PARIS_STRASBOURG_KG, unit: "kgCO2e" };
+
   const first = Object.keys(days).sort()[0] ?? "–";
   const last = Object.keys(days).sort().at(-1) ?? "–";
   return `<!DOCTYPE html>
@@ -204,7 +251,7 @@ h1{font-size:1.5rem}h2{font-size:1.1rem;margin-top:2rem}
 svg{width:100%;height:auto;font-size:11px;fill:#555}
 table{border-collapse:collapse;font-size:13px;width:100%}td,th{padding:4px 6px;border-bottom:1px solid #e3e3e3;text-align:right}
 td:first-child,th:first-child{text-align:left}.range td{font-weight:600}
-.legend span{margin-right:1rem;font-size:13px}.legend i{display:inline-block;width:10px;height:10px;margin-right:4px}.legend i.line{height:3px;width:16px;vertical-align:middle}text.avg{fill:#1d2a22;font-weight:600;paint-order:stroke;stroke:#fff;stroke-width:3px}
+.legend span{margin-right:1rem;font-size:13px}.legend i{display:inline-block;width:10px;height:10px;margin-right:4px}.legend i.line{height:3px;width:16px;vertical-align:middle}p.ref{color:${REFERENCE_COLOR};font-weight:600;margin:.25rem 0}p.ref i.ref,.legend i.ref{display:inline-block;margin-right:6px;width:18px;height:8px;vertical-align:middle;background:${REFERENCE_COLOR}1f;border-top:3px dashed ${REFERENCE_COLOR}}text.avg{fill:#1d2a22;font-weight:600;paint-order:stroke;stroke:#fff;stroke-width:3px}
 .note{color:#666;font-size:13px}ul.note{padding-left:1.2rem}ul.note li{margin:2px 0}
 </style></head><body>
 <h1>My Claude Code footprint</h1>
@@ -214,15 +261,19 @@ ${methodNotes("kwh", opts)}
 <h2>Totals per method</h2>
 ${totalsTable(totals)}
 <p class="note">kg = kgCO2e, – = not covered by the method. Watershed is the reference figure: the only method with embodied, training and market-based emissions. Watershed cache treatment: ${opts.cache}.</p>
+<h2>In everyday terms</h2>
+${everydayTerms(totals)}
 <h2>Tokens per ${per}</h2>
 ${stackedBars(labels, tokenSeries, periodAverage(tokenSeries, labels.length, per))}
 <p class="note">${per === "week" ? "Weeks start on Monday (UTC)" : "Only days with usage are shown (UTC)"}. Dashed line: average tokens per ${per === "week" ? "week" : "day with usage"} over the period.</p>
 <h2>Electricity per ${per} (kWh)</h2>
-${groupedBars(labels, kwhSeries, averageOf(kwhSeries))}
-<p class="note">Dashed line: average of the ${kwhSeries.length} methods each ${per}. The methods are explained at the top of the page.</p>
+${referenceCaption(fridge, averageOf(kwhSeries), per)}
+${groupedBars(labels, kwhSeries, averageOf(kwhSeries), fridge)}
+<p class="note">Dashed line: average of the ${kwhSeries.length} methods each ${per}. The methods are explained at the top of the page. Purple band and line: ${fridge.value.toFixed(2)} kWh, ${esc(FRIDGE_NOTE)}${per === "week" ? ", over 7 days" : ""}.</p>
 <h2>Emissions per ${per} (kgCO2e, location-based, incl. embodied and training)</h2>
-${groupedBars(labels, co2Series, averageOf(co2Series))}
-<p class="note">Dashed line: average of the ${co2Series.length} methods each ${per}. Couch estimates electricity only, so it is absent here.</p>
+${referenceCaption(trip, averageOf(co2Series), per)}
+${groupedBars(labels, co2Series, averageOf(co2Series), trip)}
+<p class="note">Dashed line: average of the ${co2Series.length} methods each ${per}. Couch estimates electricity only, so it is absent here. Purple band and line: ${PARIS_STRASBOURG_KG} kgCO2e, ${esc(PARIS_STRASBOURG_NOTE)}.</p>
 ${methodNotes("total_loc", opts)}
 <h2>Model mix (% of tokens)</h2>
 ${stackedBars(labels, mixSeries)}

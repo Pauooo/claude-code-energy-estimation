@@ -87,6 +87,7 @@
         "colorMode": "value",
         "graphMode": "none",
         "justifyMode": "center",
+        "orientation": "vertical",
         "reduceOptions": {
           "calcs": [
             "lastNotNull"
@@ -141,6 +142,7 @@
         "colorMode": "value",
         "graphMode": "none",
         "justifyMode": "center",
+        "orientation": "vertical",
         "reduceOptions": {
           "calcs": [
             "lastNotNull"
@@ -154,7 +156,7 @@
       "id": 3,
       "type": "stat",
       "title": "Electricity (average of 5 methods)",
-      "description": "Mean of the 5 methods' electricity estimates. Each method is in the table below.",
+      "description": "Mean of the 5 methods' electricity estimates. Each method is in the table below.\n\nThe second value is the distance an electric car drives on the same electricity, at 19.7 kWh/100 km (ADAC Ecotest average, 2023).",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -173,7 +175,19 @@
           },
           "refId": "A",
           "expr": "avg(sum by (method) (sum_over_time(ai_estimate_increment{team=~\"$team\",cache=~\"default|discount\",quantity=\"kwh\"}[$__range]))) or vector(0)",
-          "legendFormat": "__auto",
+          "legendFormat": "total",
+          "instant": true,
+          "range": false,
+          "format": "time_series"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "B",
+          "expr": "(avg(sum by (method) (sum_over_time(ai_estimate_increment{team=~\"$team\",cache=~\"default|discount\",quantity=\"kwh\"}[$__range]))) or vector(0)) / 0.197",
+          "legendFormat": "by electric car",
           "instant": true,
           "range": false,
           "format": "time_series"
@@ -188,13 +202,31 @@
             "fixedColor": "#2f6f4f"
           }
         },
-        "overrides": []
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "by electric car"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "lengthkm"
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              }
+            ]
+          }
+        ]
       },
       "options": {
-        "textMode": "value",
+        "textMode": "value_and_name",
         "colorMode": "value",
         "graphMode": "none",
         "justifyMode": "center",
+        "orientation": "vertical",
         "reduceOptions": {
           "calcs": [
             "lastNotNull"
@@ -208,7 +240,7 @@
       "id": 4,
       "type": "stat",
       "title": "Emissions (average of 4 methods)",
-      "description": "Mean of the 4 methods that estimate emissions (couch does not). Location-based, including embodied and training emissions where the method covers them.",
+      "description": "Mean of the 4 methods that estimate emissions (couch does not). Location-based, including embodied and training emissions where the method covers them.\n\nThe second value is the distance one passenger travels by TGV for the same emissions, at 3.2 gCO2e per passenger-km (SNCF Voyageurs, TGV INOUI, including manufacturing and maintenance). The TGV runs on French electricity at about 52 gCO2e/kWh, against 341 or 384 g/kWh in the estimates.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -227,7 +259,19 @@
           },
           "refId": "A",
           "expr": "avg(sum by (method) (sum_over_time(ai_estimate_increment{team=~\"$team\",cache=~\"default|discount\",quantity=\"total_loc\"}[$__range]))) or vector(0)",
-          "legendFormat": "__auto",
+          "legendFormat": "total",
+          "instant": true,
+          "range": false,
+          "format": "time_series"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "B",
+          "expr": "(avg(sum by (method) (sum_over_time(ai_estimate_increment{team=~\"$team\",cache=~\"default|discount\",quantity=\"total_loc\"}[$__range]))) or vector(0)) / 0.0032",
+          "legendFormat": "by TGV",
           "instant": true,
           "range": false,
           "format": "time_series"
@@ -242,13 +286,31 @@
             "fixedColor": "#2f6f4f"
           }
         },
-        "overrides": []
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "by TGV"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "lengthkm"
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              }
+            ]
+          }
+        ]
       },
       "options": {
-        "textMode": "value",
+        "textMode": "value_and_name",
         "colorMode": "value",
         "graphMode": "none",
         "justifyMode": "center",
+        "orientation": "vertical",
         "reduceOptions": {
           "calcs": [
             "lastNotNull"
@@ -261,8 +323,8 @@
     {
       "id": 5,
       "type": "barchart",
-      "title": "Electricity per day",
-      "description": "couch: Wh per million tokens by token type (input 390, output 1950, cache write 490, cache read 39). Electricity only.\n\nclaudecarbon: joules per token by model family (haiku 0.3, sonnet 1, opus 2), weighted by token type, x PUE 1.2; CO2 at 384 g/kWh.\n\nwatershed-hyperscaler / -unknown / -simplified: Wh per million tokens for input and output, cache read 0.1x and write 1.25x, x PUE; CO2 at 341 g/kWh plus embodied and training emissions.\n\naverage of methods: the mean of the methods that estimate the quantity (5 for electricity, 4 for emissions: couch has none).",
+      "title": "Electricity per day (dashed line: one EU fridge-freezer)",
+      "description": "Dashed line: 0.50 kWh/day, the electricity of the average refrigerator-freezer sold in the EU in 2020 (181 kWh/a, European Commission). The bars add up every contributor in the selected team; the line is one fridge.\n\ncouch: Wh per million tokens by token type (input 390, output 1950, cache write 490, cache read 39). Electricity only.\n\nclaudecarbon: joules per token by model family (haiku 0.3, sonnet 1, opus 2), weighted by token type, x PUE 1.2; CO2 at 384 g/kWh.\n\nwatershed-hyperscaler / -unknown / -simplified: Wh per million tokens for input and output, cache read 0.1x and write 1.25x, x PUE; CO2 at 341 g/kWh plus embodied and training emissions.\n\naverage of methods: the mean of the methods that estimate the quantity (5 for electricity, 4 for emissions: couch has none).",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -314,7 +376,24 @@
           "unit": "kwatth",
           "custom": {
             "fillOpacity": 90,
-            "lineWidth": 0
+            "lineWidth": 0,
+            "axisSoftMax": 0.4958904109589041,
+            "thresholdsStyle": {
+              "mode": "dashed"
+            }
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "transparent",
+                "value": null
+              },
+              {
+                "color": "#5794f2",
+                "value": 0.4958904109589041
+              }
+            ]
           }
         },
         "overrides": [
@@ -443,8 +522,8 @@
     {
       "id": 6,
       "type": "barchart",
-      "title": "Emissions per day (kgCO2e)",
-      "description": "couch: Wh per million tokens by token type (input 390, output 1950, cache write 490, cache read 39). Electricity only.\n\nclaudecarbon: joules per token by model family (haiku 0.3, sonnet 1, opus 2), weighted by token type, x PUE 1.2; CO2 at 384 g/kWh.\n\nwatershed-hyperscaler / -unknown / -simplified: Wh per million tokens for input and output, cache read 0.1x and write 1.25x, x PUE; CO2 at 341 g/kWh plus embodied and training emissions.\n\naverage of methods: the mean of the methods that estimate the quantity (5 for electricity, 4 for emissions: couch has none).",
+      "title": "Emissions per day (dashed line: Paris to Strasbourg by TGV)",
+      "description": "Dashed line: 1.4 kgCO2e, one passenger from Paris to Strasbourg by TGV INOUI (451 km, SNCF Voyageurs InfoGES 2026, including manufacturing and maintenance). The bars add up every contributor in the selected team; the line is one trip.\n\ncouch: Wh per million tokens by token type (input 390, output 1950, cache write 490, cache read 39). Electricity only.\n\nclaudecarbon: joules per token by model family (haiku 0.3, sonnet 1, opus 2), weighted by token type, x PUE 1.2; CO2 at 384 g/kWh.\n\nwatershed-hyperscaler / -unknown / -simplified: Wh per million tokens for input and output, cache read 0.1x and write 1.25x, x PUE; CO2 at 341 g/kWh plus embodied and training emissions.\n\naverage of methods: the mean of the methods that estimate the quantity (5 for electricity, 4 for emissions: couch has none).",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -496,7 +575,24 @@
           "unit": "suffix: kgCO2e",
           "custom": {
             "fillOpacity": 90,
-            "lineWidth": 0
+            "lineWidth": 0,
+            "axisSoftMax": 1.4,
+            "thresholdsStyle": {
+              "mode": "dashed"
+            }
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "transparent",
+                "value": null
+              },
+              {
+                "color": "#5794f2",
+                "value": 1.4
+              }
+            ]
           }
         },
         "overrides": [

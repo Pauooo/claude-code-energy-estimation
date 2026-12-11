@@ -70,11 +70,38 @@ Every report shows each method and the range from lowest to highest. Watershed i
 
 Each method is one file in `methods/` with its source, factors and formula at the top. These TypeScript files are the reference. The shared pipeline has a copy in `pipeline/rules/`, and `node tools/parity.ts` fails if the two disagree. To add a method, create `methods/<name>.ts` exporting `estimates(countsByModel, opts)`, add it to `MODULES` in `methods/index.ts`, then add its factors and formulas to the rules.
 
+## Putting the numbers in perspective
+
+A kWh or a kgCO2e is hard to picture, so the Grafana dashboard and the local HTML report (`footprint.html`) compare your estimates with everyday European values. These comparisons only give a sense of scale and are not part of any method.
+
+| What you see | Value used | Source |
+|---|---|---|
+| Dashed line on "Electricity per day": one fridge-freezer | 0.50 kWh per day (181 kWh per year, the average sold in the EU in 2020) | [European Commission](https://energy-efficient-products.ec.europa.eu/ecodesign-and-energy-label/product-list/fridges-and-freezers_en) |
+| Total electricity, also shown as km driven in an electric car | 19.7 kWh per 100 km (average of the electric cars ADAC tested in 2023) | [ADAC, via Vision Mobility](https://vision-mobility.de/en/news/adac-analysis-range-of-electric-cars-increases-to-nearly-400-kilometers-304745.html) |
+| Dashed line on "Emissions per day": Paris to Strasbourg by TGV | 1.4 kgCO2e for one passenger over 451 km | [SNCF Voyageurs, InfoGES methodology 2026](https://www.groupe-sncf.com/medias-publics/2024-04/methodologie-generale-infoges.pdf) |
+| Total emissions, also shown as km travelled by TGV | 3.2 gCO2e per passenger-km | Same SNCF document |
+
+The SNCF figures include building and maintaining the trains, like the Watershed estimates include embodied and training emissions.
+
+Here is an example for one person who uses 3 kWh and 1 kgCO2e in a day:
+
+- 3 kWh is about 6 fridge-freezers for a day, or about 15 km in an electric car (3 ÷ 0.197).
+- 1 kgCO2e is about 0.7 of a Paris to Strasbourg trip, or about 310 km by TGV (1000 ÷ 3.2).
+
+Keep two things in mind when you read them:
+
+- The dashboard bars add up everyone in the selected team. Each dashed line is one fridge or one trip, not one per person.
+- The TGV runs on French electricity, about 52 gCO2e per kWh in 2025 according to SNCF. The estimates use 341 or 384 g/kWh, so the same emissions take you a long way by TGV.
+
+In the HTML report, the totals in km are under "In everyday terms", and each reference is a purple dashed line over a shaded band. A sentence above each chart compares your days with the reference, for example "On average a day here used 6.2 times that". By week, the fridge line covers 7 days.
+
+To change a value, edit `methods/comparisons.ts`, then run `node tools/dashboard.ts` to regenerate the dashboard. The HTML report picks it up the next time you generate it. `pipeline/README.md` lists the same sources.
+
 ## Files
 
 | Path | Role |
 |---|---|
-| `methods/` | Estimation methods; `tokens.ts` defines the token types |
+| `methods/` | Estimation methods; `tokens.ts` defines the token types; `comparisons.ts` holds the everyday values (not a method) |
 | `local/` | Your own footprint: `cli.ts` (commands), `install.ts` (adds the hook), `store.ts` (usage store), `transcripts.ts`, `report.ts`, `html.ts` |
 | `pipeline/` | Shared pipeline: collector, Prometheus rules, Grafana dashboard. Configuration only |
 | `tools/` | Checks and generators for the pipeline: `parity.ts`, `e2e.ts`, `promtool.ts`, `send-events.ts`, `reconcile.ts`, `dashboard.ts` |
