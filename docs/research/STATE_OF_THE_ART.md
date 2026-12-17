@@ -354,20 +354,7 @@ Until providers disclose energy per token type, as OpenAI has started to do per 
 
 The repo already does most of what the literature asks: four token types, de-duplication, subagents, three methods with a range, and documented boundaries. Changes the evidence supports:
 
-1. Add a **cache-read sweep (0.01 / 0.1 / 0.25)** as the main uncertainty band. All three methods share 0.1×, so the spread between them understates the uncertainty. *Done in the local reports (December 2026); not in the Grafana dashboard.*
-2. Make the **cache-write weight 1.0×** (or show it as a sensitivity). *Done for the Watershed variants (December 2026). Couch and ClaudeCarbon keep their published 1.25×.*
-3. Add **water** (direct and indirect, separately) and a **per-session view**. Optionally add a context × output sensitivity term.
-4. Fixes to `METHODS_COMPARISON.md` and the code found when checking them against the originals (g5 §6):
-   - The Watershed worked example's 5.4 t / 3.7 t **already include** the 1.8 t of training, so "plus 1.8 t training" double counts it.
-   - The detailed example uses PUE 1.45, not 1.10.
-   - The comment in `watershed.ts` saying the simplified example has no embodied or training emissions is wrong.
-   - `watershed.ts` applies embodied and training emissions to cache-weighted tokens, whereas the paper defines them on (I + O). That changes those two lines by about 6–7×.
-   - `--cache full` is described as "Watershed", but Watershed's footnote 54 recommends a discount.
-   - Minor:
-     - The 0.1 / 1.25 cache weights in the Watershed variant come from Couch and ClaudeCarbon, not from Watershed.
-     - The Oviedo 4–20× applies to open-weight, non-production benchmarks.
-     - The Sonnet fallback for unknown model names is the repo's own choice, not ClaudeCarbon's.
-     - Google's figures: 33× is the reduction in energy per prompt, and 44× (total) or 47× (Scope 2) the reduction in emissions per prompt ([Google] p.1, p.7). Watershed's "47-fold reduction in the energy cost" mixes them up (p.6).
+1. Add **water** (direct and indirect, separately) and a **per-session view**. Optionally add a context × output sensitivity term.
 
 ---
 
