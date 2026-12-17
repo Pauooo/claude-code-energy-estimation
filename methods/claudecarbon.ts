@@ -7,7 +7,7 @@
  * Cache read counts 0.1x, cache write 1.25x (Anthropic price ratios).
  * No embodied hardware, no training.
  */
-import type { Estimates } from "./types.ts";
+import type { Estimates, MethodOptions } from "./types.ts";
 import { TOKEN_TYPES, type CountsByModel, type TokenCounts } from "./tokens.ts";
 
 export const J_PER_TOKEN = { haiku: 0.3, sonnet: 1.0, opus: 2.0 };
@@ -30,11 +30,12 @@ export function unknownModels(models: Iterable<string>): string[] {
   return [...models].filter((m) => !FAMILIES.some((f) => m.toLowerCase().includes(f))).sort();
 }
 
-export function estimates(countsByModel: CountsByModel): Estimates {
+export function estimates(countsByModel: CountsByModel, opts?: MethodOptions): Estimates {
+  const weights = { ...TOKEN_WEIGHT, cache_read: opts?.cacheRead ?? TOKEN_WEIGHT.cache_read };
   let joules = 0;
   for (const [model, t] of Object.entries(countsByModel)) {
     let effective = 0;
-    for (const k of TOKEN_TYPES) effective += t[k] * TOKEN_WEIGHT[k];
+    for (const k of TOKEN_TYPES) effective += t[k] * weights[k];
     joules += effective * J_PER_TOKEN[family(model)];
   }
   const kwh = (joules * PUE) / 3600 / 1000;

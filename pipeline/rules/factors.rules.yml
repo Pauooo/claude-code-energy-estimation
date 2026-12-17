@@ -87,7 +87,7 @@ groups:
 
       # ---- Watershed: "Estimating GHG Emissions from AI Use", Activity Tier, Table 2 (defaults as of June 2026),
       # https://cdn.sanity.io/files/3ogo9b9g/production/a5c1f64ca5864e61b47e6384ee4d0ed31bc861f4.pdf
-      # The paper gives no cached-token factor: "discount" follows Couch and ClaudeCarbon, "full" counts cached tokens as input.
+      # The paper gives no cached-token factor: "discount" takes 0.1x reads from Couch and ClaudeCarbon and counts writes as input, "full" counts cached tokens as input.
 
       # Watershed cache weights: input counts in full
       - record: ai_factor_token_weight
@@ -97,9 +97,9 @@ groups:
       - record: ai_factor_token_weight
         expr: vector(1)
         labels: { method: watershed, cache: discount, token_type: output, token_class: output }
-      # Watershed cache weights: cache write 1.25x, as Couch and ClaudeCarbon
+      # Watershed cache weights: cache write counts as input (an ordinary prefill; 1.25x is a price ratio)
       - record: ai_factor_token_weight
-        expr: vector(1.25)
+        expr: vector(1)
         labels: { method: watershed, cache: discount, token_type: cache_write, token_class: input }
       # Watershed cache weights: cache read 0.1x, as Couch and ClaudeCarbon
       - record: ai_factor_token_weight

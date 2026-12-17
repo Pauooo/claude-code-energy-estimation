@@ -114,7 +114,7 @@
 | Input energy, Wh/MTok incl. PUE | 352 (hyperscaler) / 1,092 (unknown) | 390 (no PUE stated) | 667 (Opus), 333 (Sonnet), 100 (Haiku) |
 | Output energy, Wh/MTok incl. PUE | 1,056 / 3,276 | 1,950 | Same as input |
 | Cache read | No default; says to discount cached input (this project borrows 0.1× from B and C) | 0.1 × input = 39 Wh/MTok | 0.1 × input |
-| Cache write | No default | 1.25 × input ≈ 490 Wh/MTok | 1.25 × input |
+| Cache write | No default (this project counts it as input, 1.0×) | 1.25 × input ≈ 490 Wh/MTok | 1.25 × input |
 | PUE | 1.10 hyperscaler / 1.56 unknown / 1.45 simplified | Not applied | 1.2 |
 | Grid intensity | Regional factor (this project defaults to the 341 g/kWh US fallback); market-based reported too | None | 384 g/kWh, US average |
 | Host, idle capacity | Inside the boundary (partly through the Gemini base number) | Not discussed | Not included |
@@ -134,7 +134,7 @@
 
 ## Open choices when applying them
 
-1. How to treat cache reads. Every source uses Anthropic's 0.1× price ratio or nothing; none has a measured value.
+1. How to treat cache reads. Every source uses Anthropic's 0.1× price ratio or nothing; none has a measured value. This project keeps 0.1× as the central value and also reports every method at 0.01× and 0.25×, the bracket Hausfather uses.
 2. Whether to use model-specific factors (C) or one set for all models (A, B).
 3. Which grid factor to use: US average (341 or 384 g/kWh), a regional factor, or market-based.
 4. Whether to add A's embodied and training lines for a full footprint. This project computes them on all tokens, unweighted, as the paper defines them on (I + O); the paper gives no cache rule for them.

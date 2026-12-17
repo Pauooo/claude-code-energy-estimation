@@ -17,7 +17,7 @@ export const UID = "claude-energy";
 
 const DS = { type: "prometheus", uid: "prometheus" };
 const SEL = `team=~"$team"`;
-// Watershed is shown with its default cache weights (cache read 0.1x, write 1.25x).
+// Watershed is shown with its default cache weights (cache read 0.1x, write 1x).
 const EST = `${SEL},cache=~"default|discount"`;
 const AVERAGE = "average of methods";
 // Light, so it stands out on Grafana's dark theme (the HTML report uses dark on white).
@@ -119,7 +119,7 @@ function perDay(title: string, x: number, quantity: string, unit: string, descri
 const METHOD_NOTES = [
   "couch: Wh per million tokens by token type (input 390, output 1950, cache write 490, cache read 39). Electricity only.",
   "claudecarbon: joules per token by model family (haiku 0.3, sonnet 1, opus 2), weighted by token type, x PUE 1.2; CO2 at 384 g/kWh.",
-  "watershed-hyperscaler / -unknown / -simplified: Wh per million tokens for input and output, cache read 0.1x and write 1.25x, x PUE; CO2 at 341 g/kWh plus embodied and training emissions.",
+  "watershed-hyperscaler / -unknown / -simplified: Wh per million tokens for input and output, cache read 0.1x and write 1x, x PUE; CO2 at 341 g/kWh plus embodied and training emissions.",
   "average of methods: the mean of the methods that estimate the quantity (5 for electricity, 4 for emissions: couch has none).",
 ].join("\n\n");
 

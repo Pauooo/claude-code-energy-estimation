@@ -40,5 +40,28 @@ export function range(results: Estimates, quantity: keyof Estimates[string]): { 
   return { min: Math.min(...values), max: Math.max(...values) };
 }
 
+/**
+ * Cache-read weights, relative to fresh input, for the sensitivity sweep. No
+ * provider has published a measured value; 0.1x is Anthropic's price ratio.
+ * The 1-25% bracket is Hausfather's: docs/research/STATE_OF_THE_ART.md, 4.2 and 9.
+ */
+export const CACHE_READ_SWEEP = { low: 0.01, central: 0.1, high: 0.25 };
+export type SweepPoint = keyof typeof CACHE_READ_SWEEP;
+export const SWEEP_POINTS = Object.keys(CACHE_READ_SWEEP) as SweepPoint[];
+export type Sweep = Record<SweepPoint, Estimates>;
+
+/** Every method, recomputed at each cache-read weight of the sweep. */
+export function sweepCacheRead(countsByModel: CountsByModel, opts: MethodOptions = DEFAULT_OPTIONS): Sweep {
+  const at = (point: SweepPoint) => runMethods(countsByModel, { ...opts, cacheRead: CACHE_READ_SWEEP[point] });
+  return { low: at("low"), central: at("central"), high: at("high") };
+}
+
+/** Lowest method at the lowest cache-read weight to highest method at the highest. */
+export function sweepRange(sweep: Sweep, quantity: keyof Estimates[string]): { min: number; max: number } | undefined {
+  const low = range(sweep.low, quantity);
+  const high = range(sweep.high, quantity);
+  return low && high && { min: low.min, max: high.max };
+}
+
 export * from "./tokens.ts";
 export * from "./types.ts";

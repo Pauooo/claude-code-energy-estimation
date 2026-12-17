@@ -29,6 +29,7 @@ export type CacheTreatment = "discount" | "full";
 /** Options a method may use; each method reads only what it needs. */
 export type MethodOptions = {
   cache: CacheTreatment; // Watershed: how cached tokens count
+  cacheRead?: number; // replaces each method's cache-read weight, relative to input (Watershed: only with cache "discount")
   grid?: number; // Watershed: location-based gCO2e/kWh
   gridMarket?: number; // Watershed: market-based gCO2e/kWh
 };

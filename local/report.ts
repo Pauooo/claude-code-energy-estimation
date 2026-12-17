@@ -1,7 +1,7 @@
 /** Estimates per group (total, day or model) as text and CSV rows. */
 import { unknownModels } from "../methods/claudecarbon.ts";
-import { QUANTITIES, range, runMethods, sumModels, TOKEN_TYPES } from "../methods/index.ts";
-import type { Estimates, MethodOptions, Quantity, TokenCounts } from "../methods/index.ts";
+import { CACHE_READ_SWEEP, QUANTITIES, range, runMethods, sumModels, sweepCacheRead, sweepRange, TOKEN_TYPES } from "../methods/index.ts";
+import type { Estimates, MethodOptions, Quantity, Sweep, TokenCounts } from "../methods/index.ts";
 import type { GroupBy, GroupedCounts } from "./store.ts";
 
 export const QUANTITY_LABELS: Record<Quantity, string> = {
@@ -13,35 +13,39 @@ export const QUANTITY_LABELS: Record<Quantity, string> = {
   total_loc: "total loc kg",
 };
 
-export type ReportBlock = { key: string; tokens: TokenCounts; results: Estimates };
+export type ReportBlock = { key: string; tokens: TokenCounts; results: Estimates; sweep: Sweep };
+
+/** Name of the row that gives the range over the cache-read sweep. */
+export const SWEEP_LABEL = `range, cache read ${CACHE_READ_SWEEP.low}-${CACHE_READ_SWEEP.high}x`;
 
 export function buildReport(groups: GroupedCounts, opts: MethodOptions): ReportBlock[] {
   return Object.keys(groups)
     .sort()
-    .map((key) => ({ key, tokens: sumModels(groups[key]), results: runMethods(groups[key], opts) }));
+    .map((key) => ({ key, tokens: sumModels(groups[key]), results: runMethods(groups[key], opts), sweep: sweepCacheRead(groups[key], opts) }));
 }
 
 const num = new Intl.NumberFormat("en-US");
 const fmt = (v: number | undefined) =>
   v === undefined ? "-" : v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
-export function formatBlock({ key, tokens, results }: ReportBlock): string {
+export function formatBlock({ key, tokens, results, sweep }: ReportBlock): string {
   const lines = [`\n== ${key} ==`];
   lines.push("tokens  " + TOKEN_TYPES.map((t) => `${t}: ${num.format(tokens[t])}`).join("  "));
-  const w = Math.max(...Object.keys(results).map((m) => m.length), "range".length);
+  const w = Math.max(...Object.keys(results).map((m) => m.length), SWEEP_LABEL.length);
   lines.push("method".padEnd(w) + "  " + QUANTITIES.map((q) => QUANTITY_LABELS[q].padStart(12)).join("  "));
   for (const [name, r] of Object.entries(results)) {
     lines.push(name.padEnd(w) + "  " + QUANTITIES.map((q) => fmt(r[q]).padStart(12)).join("  "));
   }
   // Lowest to highest across the methods that cover each quantity.
-  lines.push(
-    "range".padEnd(w) +
-      "  " +
-      QUANTITIES.map((q) => {
-        const r = range(results, q);
-        return (r ? `${fmt(r.min)}-${fmt(r.max)}` : "-").padStart(12);
-      }).join("  "),
-  );
+  const rangeRow = (label: string, rangeOf: (q: Quantity) => { min: number; max: number } | undefined) =>
+    label.padEnd(w) +
+    "  " +
+    QUANTITIES.map((q) => {
+      const r = rangeOf(q);
+      return (r ? `${fmt(r.min)}-${fmt(r.max)}` : "-").padStart(12);
+    }).join("  ");
+  lines.push(rangeRow("range", (q) => range(results, q)));
+  lines.push(rangeRow(SWEEP_LABEL, (q) => sweepRange(sweep, q)));
   return lines.join("\n");
 }
 
@@ -51,6 +55,11 @@ export function formatReport(blocks: ReportBlock[], groups: GroupedCounts, opts:
     `\nWatershed cache treatment: ${opts.cache}. kg = kgCO2e; '-' = not covered by the method. ` +
       "total loc = operational (location-based) + embodied + training. " +
       "Watershed is the reference figure: the only method with embodied, training and market-based emissions.",
+  );
+  out.push(
+    `Read the last row as the uncertainty. It recomputes every method with a cache read counted as ${CACHE_READ_SWEEP.low} to ${CACHE_READ_SWEEP.high} of an input token. ` +
+      `No provider has published the real value, and the methods all assume ${CACHE_READ_SWEEP.central}, so the first range is too narrow.` +
+      (opts.cache === "full" ? " With --cache full, Watershed counts cache reads as full input and does not vary." : ""),
   );
   const unknown = claudecarbonUnknown(groups);
   if (unknown.length) out.push(`ClaudeCarbon used sonnet factors for: ${unknown.join(", ")}`);

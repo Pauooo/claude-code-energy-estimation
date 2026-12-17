@@ -354,8 +354,8 @@ Until providers disclose energy per token type, as OpenAI has started to do per 
 
 The repo already does most of what the literature asks: four token types, de-duplication, subagents, three methods with a range, and documented boundaries. Changes the evidence supports:
 
-1. Add a **cache-read sweep (0.01 / 0.1 / 0.25)** as the main uncertainty band. All three methods share 0.1×, so the spread between them understates the uncertainty.
-2. Make the **cache-write weight 1.0×** (or show it as a sensitivity).
+1. Add a **cache-read sweep (0.01 / 0.1 / 0.25)** as the main uncertainty band. All three methods share 0.1×, so the spread between them understates the uncertainty. *Done in the local reports (December 2026); not in the Grafana dashboard.*
+2. Make the **cache-write weight 1.0×** (or show it as a sensitivity). *Done for the Watershed variants (December 2026). Couch and ClaudeCarbon keep their published 1.25×.*
 3. Add **water** (direct and indirect, separately) and a **per-session view**. Optionally add a context × output sensitivity term.
 4. Fixes to `METHODS_COMPARISON.md` and the code found when checking them against the originals (g5 §6):
    - The Watershed worked example's 5.4 t / 3.7 t **already include** the 1.8 t of training, so "plus 1.8 t training" double counts it.

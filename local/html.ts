@@ -10,9 +10,11 @@ import { CACHE_WEIGHTS, VARIANTS } from "../methods/watershed.ts";
 import {
   EV_KWH_PER_KM, EV_NOTE, FRIDGE_KWH_PER_DAY, FRIDGE_NOTE, PARIS_STRASBOURG_KG, PARIS_STRASBOURG_NOTE, TGV_KG_PER_KM, TGV_NOTE,
 } from "../methods/comparisons.ts";
-import { QUANTITIES, range, runMethods, sumModels, TOKEN_TYPES } from "../methods/index.ts";
-import type { CountsByModel, Estimates, MethodOptions, TokenCounts } from "../methods/index.ts";
-import { QUANTITY_LABELS } from "./report.ts";
+import {
+  CACHE_READ_SWEEP, QUANTITIES, range, runMethods, sumModels, SWEEP_POINTS, sweepCacheRead, sweepRange, TOKEN_TYPES,
+} from "../methods/index.ts";
+import type { CountsByModel, Estimates, MethodOptions, Quantity, Sweep, TokenCounts } from "../methods/index.ts";
+import { QUANTITY_LABELS, SWEEP_LABEL } from "./report.ts";
 import type { GroupedCounts } from "./store.ts";
 
 /** Monday of the day's week, as YYYY-MM-DD. */
@@ -43,7 +45,9 @@ const short = (v: number) =>
   v >= 1e9 ? `${(v / 1e9).toFixed(1)}B` : v >= 1e6 ? `${(v / 1e6).toFixed(1)}M` : v >= 1e3 ? `${(v / 1e3).toFixed(1)}k` : v.toPrecision(3);
 const two = (v: number | undefined) => (v === undefined ? "–" : v.toLocaleString("en-US", { maximumFractionDigits: 2, minimumFractionDigits: 2 }));
 
-type Series = { name: string; values: number[]; color?: string };
+/** Low and high value in each period, drawn as a vertical bar through the average. */
+type Band = { low: number[]; high: number[] };
+type Series = { name: string; values: number[]; color?: string; band?: Band };
 const AVERAGE_COLOR = "#1d2a22";
 /** An everyday value drawn as a flat line across a chart. */
 type Reference = { name: string; value: number; unit: string };
@@ -131,12 +135,17 @@ function referenceBand(reference: Reference, max: number): string {
 function averageLine(labels: string[], average: Series, max: number): string {
   const ih = H - PAD.t - PAD.b;
   const iw = (W - PAD.l - PAD.r) / Math.max(1, labels.length);
-  const pts = average.values.map((v, i) => [PAD.l + iw * (i + 0.5), PAD.t + ih * (1 - v / max)] as const);
+  const y = (v: number) => PAD.t + ih * (1 - v / max);
+  const pts = average.values.map((v, i) => [PAD.l + iw * (i + 0.5), y(v)] as const);
   const flat = average.values.every((v) => v === average.values[0]);
   const dots = pts
-    .map(([x, y], i) => `<circle cx="${x}" cy="${y}" r="3.5" fill="${AVERAGE_COLOR}"><title>${esc(labels[i])} ${esc(average.name)}: ${short(average.values[i])}</title></circle>${flat && i < pts.length - 1 ? "" : `<text x="${x}" y="${y - 8}" text-anchor="middle" class="avg">${short(average.values[i])}</text>`}`)
+    .map(([x, cy], i) => `<circle cx="${x}" cy="${cy}" r="3.5" fill="${AVERAGE_COLOR}"><title>${esc(labels[i])} ${esc(average.name)}: ${short(average.values[i])}</title></circle>${flat && i < pts.length - 1 ? "" : `<text x="${x}" y="${cy - 8}" text-anchor="middle" class="avg">${short(average.values[i])}</text>`}`)
     .join("");
-  return `<polyline points="${pts.map((p) => p.join(",")).join(" ")}" fill="none" stroke="${AVERAGE_COLOR}" stroke-width="2" stroke-dasharray="5 3"/>${dots}`;
+  const { band } = average;
+  const whiskers = band
+    ? pts.map(([x], i) => `<line x1="${x}" x2="${x}" y1="${y(band.low[i])}" y2="${y(band.high[i])}" stroke="${AVERAGE_COLOR}" stroke-width="2"><title>${esc(labels[i])} ${esc(average.name)}, cache read ${CACHE_READ_SWEEP.low}–${CACHE_READ_SWEEP.high}×: ${short(band.low[i])} – ${short(band.high[i])}</title></line>`).join("")
+    : "";
+  return `${whiskers}<polyline points="${pts.map((p) => p.join(",")).join(" ")}" fill="none" stroke="${AVERAGE_COLOR}" stroke-width="2" stroke-dasharray="5 3"/>${dots}`;
 }
 
 function stackedBars(labels: string[], series: Series[], average?: Series): string {
@@ -159,7 +168,7 @@ function stackedBars(labels: string[], series: Series[], average?: Series): stri
 
 /** One bar per series side by side in each slot: for alternatives that must not be added up, like methods. */
 function groupedBars(labels: string[], series: Series[], average?: Series, reference?: Reference): string {
-  const max = Math.max(...series.flatMap((s) => s.values), reference?.value ?? 0, 1e-12);
+  const max = Math.max(...series.flatMap((s) => s.values), ...(average?.band?.high ?? []), reference?.value ?? 0, 1e-12);
   const ih = H - PAD.t - PAD.b;
   const iw = (W - PAD.l - PAD.r) / Math.max(1, labels.length);
   const bw = (iw * 0.8) / Math.max(1, series.length);
@@ -193,16 +202,27 @@ function everydayTerms(results: Estimates): string {
   return `<ul>${items.join("")}</ul>`;
 }
 
-function totalsTable(results: Estimates): string {
+function totalsTable(results: Estimates, sweep: Sweep): string {
   const head = `<tr><th>method</th>${QUANTITIES.map((q) => `<th>${QUANTITY_LABELS[q]}</th>`).join("")}</tr>`;
   const rows = Object.entries(results).map(
     ([name, r]) => `<tr><td>${esc(name)}</td>${QUANTITIES.map((q) => `<td>${two(r[q])}</td>`).join("")}</tr>`,
   );
-  const rangeRow = `<tr class="range"><td>range</td>${QUANTITIES.map((q) => {
-    const r = range(results, q);
-    return `<td>${r ? `${two(r.min)} – ${two(r.max)}` : "–"}</td>`;
-  }).join("")}</tr>`;
-  return `<table>${head}${rows.join("")}${rangeRow}</table>`;
+  const rangeRow = (label: string, rangeOf: (q: Quantity) => { min: number; max: number } | undefined) =>
+    `<tr class="range"><td>${esc(label)}</td>${QUANTITIES.map((q) => {
+      const r = rangeOf(q);
+      return `<td>${r ? `${two(r.min)} – ${two(r.max)}` : "–"}</td>`;
+    }).join("")}</tr>`;
+  return `<table>${head}${rows.join("")}${rangeRow("range", (q) => range(results, q))}${rangeRow(SWEEP_LABEL, (q) => sweepRange(sweep, q))}</table>`;
+}
+
+/** Electricity and emissions of each method at each cache-read weight of the sweep. */
+function sweepTable(sweep: Sweep): string {
+  const quantities = ["kwh", "total_loc"] as const;
+  const head = quantities.flatMap((q) => SWEEP_POINTS.map((p) => `<th>${QUANTITY_LABELS[q]} at ${CACHE_READ_SWEEP[p]}×</th>`)).join("");
+  const rows = Object.keys(sweep.central).map(
+    (m) => `<tr><td>${esc(m)}</td>${quantities.flatMap((q) => SWEEP_POINTS.map((p) => `<td>${two(sweep[p][m][q])}</td>`)).join("")}</tr>`,
+  );
+  return `<table><tr><th>method</th>${head}</tr>${rows.join("")}</table>`;
 }
 
 export function renderHtml(days: GroupedCounts, opts: MethodOptions, per: Period = "day", generatedAt = new Date()): string {
@@ -217,7 +237,15 @@ export function renderHtml(days: GroupedCounts, opts: MethodOptions, per: Period
   }
   const totals = runMethods(all, opts);
   const tok: TokenCounts = sumModels(all);
+  const tokenTotal = TOKEN_TYPES.reduce((a, t) => a + tok[t], 0);
+  const sweep = sweepCacheRead(all, opts);
   const perPeriod = labels.map((p) => runMethods(periods[p], opts));
+  const sweepPerPeriod = labels.map((p) => sweepCacheRead(periods[p], opts));
+  /** The average of the methods, with its band over the cache-read sweep. */
+  const averageWithBand = (series: Series[], quantity: "kwh" | "total_loc"): Series => {
+    const meanAt = (point: keyof Band) => sweepPerPeriod.map((s) => methodMean(s[point], quantity) ?? 0);
+    return { ...averageOf(series), band: { low: meanAt("low"), high: meanAt("high") } };
+  };
   const methods = Object.keys(totals);
 
   const tokenSeries: Series[] = TOKEN_TYPES.map((t) => ({ name: t, values: labels.map((p) => sumModels(periods[p])[t]) }));
@@ -225,6 +253,9 @@ export function renderHtml(days: GroupedCounts, opts: MethodOptions, per: Period
     .filter((m) => totals[m].total_loc !== undefined)
     .map((m) => ({ name: m, values: perPeriod.map((r) => r[m].total_loc ?? 0), color: COLORS[methods.indexOf(m) % COLORS.length] }));
   const kwhSeries: Series[] = methods.map((m, i) => ({ name: m, values: perPeriod.map((r) => r[m].kwh ?? 0), color: COLORS[i % COLORS.length] }));
+  const kwhAverage = averageWithBand(kwhSeries, "kwh");
+  const co2Average = averageWithBand(co2Series, "total_loc");
+  const bandNote = `Vertical bars on it: the same average with cache reads counted at ${CACHE_READ_SWEEP.low}× to ${CACHE_READ_SWEEP.high}× of input.`;
   const families = ["opus", "sonnet", "haiku"] as const;
   const mixSeries: Series[] = families.map((f) => ({
     name: f,
@@ -259,21 +290,25 @@ td:first-child,th:first-child{text-align:left}.range td{font-weight:600}
 <h2>How each method estimates electricity</h2>
 ${methodNotes("kwh", opts)}
 <h2>Totals per method</h2>
-${totalsTable(totals)}
+${totalsTable(totals, sweep)}
 <p class="note">kg = kgCO2e, – = not covered by the method. Watershed is the reference figure: the only method with embodied, training and market-based emissions. Watershed cache treatment: ${opts.cache}.</p>
+<h2>How much the cache-read weight matters</h2>
+<p>Cache reads are ${tokenTotal ? Math.round((100 * tok.cache_read) / tokenTotal) : 0}% of these tokens. No provider has published what one costs in energy. Every method assumes ${CACHE_READ_SWEEP.central}× a fresh input token, from Anthropic's prices, so the range between methods is too narrow. This table recomputes them at ${CACHE_READ_SWEEP.low}×, ${CACHE_READ_SWEEP.central}× and ${CACHE_READ_SWEEP.high}×.</p>
+${sweepTable(sweep)}
+<p class="note">The bracket comes from Hausfather, "The real energy use of agentic AI". Embodied and training emissions do not depend on this weight.${opts.cache === "full" ? " With cache treatment full, Watershed counts cache reads as full input, so its rows do not vary." : ""}</p>
 <h2>In everyday terms</h2>
 ${everydayTerms(totals)}
 <h2>Tokens per ${per}</h2>
 ${stackedBars(labels, tokenSeries, periodAverage(tokenSeries, labels.length, per))}
 <p class="note">${per === "week" ? "Weeks start on Monday (UTC)" : "Only days with usage are shown (UTC)"}. Dashed line: average tokens per ${per === "week" ? "week" : "day with usage"} over the period.</p>
 <h2>Electricity per ${per} (kWh)</h2>
-${referenceCaption(fridge, averageOf(kwhSeries), per)}
-${groupedBars(labels, kwhSeries, averageOf(kwhSeries), fridge)}
-<p class="note">Dashed line: average of the ${kwhSeries.length} methods each ${per}. The methods are explained at the top of the page. Purple band and line: ${fridge.value.toFixed(2)} kWh, ${esc(FRIDGE_NOTE)}${per === "week" ? ", over 7 days" : ""}.</p>
+${referenceCaption(fridge, kwhAverage, per)}
+${groupedBars(labels, kwhSeries, kwhAverage, fridge)}
+<p class="note">Dashed line: average of the ${kwhSeries.length} methods each ${per}. ${bandNote} The methods are explained at the top of the page. Purple band and line: ${fridge.value.toFixed(2)} kWh, ${esc(FRIDGE_NOTE)}${per === "week" ? ", over 7 days" : ""}.</p>
 <h2>Emissions per ${per} (kgCO2e, location-based, incl. embodied and training)</h2>
-${referenceCaption(trip, averageOf(co2Series), per)}
-${groupedBars(labels, co2Series, averageOf(co2Series), trip)}
-<p class="note">Dashed line: average of the ${co2Series.length} methods each ${per}. Couch estimates electricity only, so it is absent here. Purple band and line: ${PARIS_STRASBOURG_KG} kgCO2e, ${esc(PARIS_STRASBOURG_NOTE)}.</p>
+${referenceCaption(trip, co2Average, per)}
+${groupedBars(labels, co2Series, co2Average, trip)}
+<p class="note">Dashed line: average of the ${co2Series.length} methods each ${per}. ${bandNote} Couch estimates electricity only, so it is absent here. Purple band and line: ${PARIS_STRASBOURG_KG} kgCO2e, ${esc(PARIS_STRASBOURG_NOTE)}.</p>
 ${methodNotes("total_loc", opts)}
 <h2>Model mix (% of tokens)</h2>
 ${stackedBars(labels, mixSeries)}
