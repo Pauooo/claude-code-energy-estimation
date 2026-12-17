@@ -102,12 +102,23 @@ export function compareFactors(actual: Map<string, Factor>): string[] {
   return problems;
 }
 
-/** Token counts for the formula test: every family, the fallback, and an almost empty model. */
+const ONE_MTOK = { input: 1_000_000, output: 0, cache_write: 0, cache_read: 0 };
+
+/** Token counts for the formula test: every family, every way a name maps to one, and an almost empty model. */
 export const PARITY_COUNTS: CountsByModel = {
   "claude-opus-5-5": { input: 1_200_000, output: 300_000, cache_write: 2_000_000, cache_read: 40_000_000 },
   "claude-haiku-5-5": { input: 500_000, output: 100_000, cache_write: 0, cache_read: 1_000_000 },
   "claude-sonnet-5-5": { input: 1, output: 0, cache_write: 0, cache_read: 0 },
   "mystery-model": { input: 700_000, output: 70_000, cache_write: 7_000, cache_read: 7_000_000 },
+  "gemini-3-pro": ONE_MTOK,
+  "gemini-3-flash": ONE_MTOK,
+  "gpt-5-mini": ONE_MTOK,
+  "gpt-5.5-pro": ONE_MTOK,
+  "gpt-5-pro-mini": ONE_MTOK,
+  "gpt-6-luna": ONE_MTOK,
+  "mai-code-2-flash": ONE_MTOK,
+  "GPT-5.5-PRO": ONE_MTOK,
+  "claude-opus-5-5-mini": ONE_MTOK, // a Claude name wins over the size words
 };
 
 /** A promtool test whose expected values come from runMethods(). */
@@ -137,6 +148,14 @@ export function buildTest(counts: CountsByModel = PARITY_COUNTS): object {
         });
       }
     }
+  }
+  // Model by model, so that two wrong families cannot cancel out in the totals.
+  for (const [model, t] of Object.entries(counts)) {
+    promql_expr_test.push({
+      expr: `sum(sum_over_time(ai_estimate_increment{method="claudecarbon",quantity="kwh",model="${model}"}[1h]))`,
+      eval_time: "7m",
+      exp_samples: [{ labels: "{}", value: claudecarbon.estimates({ [model]: t }).claudecarbon.kwh }],
+    });
   }
   return {
     rule_files: ["../../rules/*.rules.yml"],

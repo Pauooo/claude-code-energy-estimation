@@ -48,15 +48,15 @@ groups:
 
       # ---- ClaudeCarbon: METHODOLOGY.md v1.2 (2025-12-18), https://github.com/metztim/claude-carbon/blob/main/METHODOLOGY.md
 
-      # ClaudeCarbon: J per token, Haiku family
+      # ClaudeCarbon: J per token, Haiku family (also used for non-Claude mini, nano and flash models)
       - record: ai_factor_j_per_token
         expr: vector(0.3)
         labels: { method: claudecarbon, model_family: haiku }
-      # ClaudeCarbon: J per token, Sonnet family (also used for unknown model names)
+      # ClaudeCarbon: J per token, Sonnet family (also used for every other model name)
       - record: ai_factor_j_per_token
         expr: vector(1.0)
         labels: { method: claudecarbon, model_family: sonnet }
-      # ClaudeCarbon: J per token, Opus family
+      # ClaudeCarbon: J per token, Opus family (also used for GPT pro models)
       - record: ai_factor_j_per_token
         expr: vector(2.0)
         labels: { method: claudecarbon, model_family: opus }

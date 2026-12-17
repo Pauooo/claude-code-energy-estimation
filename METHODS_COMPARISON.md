@@ -94,6 +94,15 @@
    | Sonnet | 1.0 | 278 | Medium (middle of a 0.4-4 J/token research range) |
    | Opus | 2.0 | 556 | Low (price ratio to Sonnet) |
 
+   ClaudeCarbon gives no factor for other models. This project assigns them by name. The mapping is this project's assumption, not ClaudeCarbon's:
+
+   | Name contains, as whole words | Counts as |
+   |---|---|
+   | `mini`, `nano` or `flash` | Haiku |
+   | `gpt` and then `pro` | Opus |
+   | none of these | Sonnet |
+
+   The first matching row applies, so a GPT "pro mini" counts as Haiku. "Gemini" does not match `mini`. A name that contains `haiku`, `sonnet` or `opus` always uses that family.
 3. `Wh = tokens × J/token × PUE / 3600`, with **PUE = 1.2**.
 4. `gCO2e = Wh × 384 / 1000`, using **384 gCO2e/kWh** (US grid average, EPA 2024, location-based, no renewable credits).
 
@@ -138,4 +147,4 @@
 2. Whether to use model-specific factors (C) or one set for all models (A, B).
 3. Which grid factor to use: US average (341 or 384 g/kWh), a regional factor, or market-based.
 4. Whether to add A's embodied and training lines for a full footprint. This project computes them on all tokens, unweighted, as the paper defines them on (I + O); the paper gives no cache rule for them.
-5. Which model family to assume for unknown model names. The `claudecarbon` method uses Sonnet; this is this project's choice, not ClaudeCarbon's.
+5. Which model family to assume for unknown model names. Only ClaudeCarbon needs one. This project picks Haiku, Opus or Sonnet from the size in the name, as section C describes, and uses Sonnet when the name gives no size.

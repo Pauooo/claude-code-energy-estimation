@@ -55,18 +55,24 @@ groups:
 
       # ClaudeCarbon: weighted tokens x J/token of the model family x PUE; J -> kWh: / 3.6e6.
       # The family comes from the model name, case-insensitive. The label_replace
-      # calls run inside out: sonnet by default, then opus, sonnet, haiku, so
-      # haiku wins over sonnet over opus, as family() in methods/claudecarbon.ts.
+      # calls run inside out and the last match wins, as family() in
+      # methods/claudecarbon.ts:
+      # - sonnet by default;
+      # - non-Claude models by size, from whole words: GPT "pro" is opus, then
+      #   mini, nano and flash are haiku ("gemini" is not "mini");
+      # - Claude names: opus, then sonnet, then haiku.
       - record: ai_estimate_increment
         expr: |
           sum by (user, team, tool, source, model) (
-            label_replace(label_replace(label_replace(label_replace(
+            label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(
               sum by (user, team, tool, source, model) (
                 ai_tokens_increment
                 * on (token_type) group_left ()
                 last_over_time(ai_factor_token_weight{method="claudecarbon"}[30d])
               ),
               "model_family", "sonnet", "model", ".*"),
+              "model_family", "opus", "model", "(?i)(.*[^a-z])?gpt[^a-z](.*[^a-z])?pro([^a-z].*)?"),
+              "model_family", "haiku", "model", "(?i)(.*[^a-z])?(mini|nano|flash)([^a-z].*)?"),
               "model_family", "opus", "model", "(?i).*opus.*"),
               "model_family", "sonnet", "model", "(?i).*sonnet.*"),
               "model_family", "haiku", "model", "(?i).*haiku.*")

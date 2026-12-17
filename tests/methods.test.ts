@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { family, unknownModels } from "../methods/claudecarbon.ts";
+import { assumedFamilies, family } from "../methods/claudecarbon.ts";
 import { range, runMethods, sweepCacheRead, sweepRange, type CountsByModel, type Estimates } from "../methods/index.ts";
 
 // Results of the Python methods for the same counts, saved before Python is removed.
@@ -34,10 +34,30 @@ test("couch covers electricity only", () => {
   assert.deepEqual(Object.keys(r.couch), ["kwh"]);
 });
 
-test("ClaudeCarbon falls back to sonnet for unknown model names", () => {
-  assert.equal(family("Claude-OPUS-5-5"), "opus");
-  assert.equal(family("mystery-model"), "sonnet");
-  assert.deepEqual(unknownModels(Object.keys(fixture.counts)), ["mystery-model"]);
+test("ClaudeCarbon's family comes from the Claude name, then the size words, then sonnet", () => {
+  const expected = {
+    "Claude-OPUS-5-5": "opus",
+    "claude-opus-5-5-mini": "opus",
+    "gemini-3-pro": "sonnet",
+    "gemini-3-flash": "haiku",
+    "gpt-5-mini": "haiku",
+    "gpt-5-nano": "haiku",
+    "gpt-5.5-pro": "opus",
+    "GPT-5.5-PRO": "opus",
+    "gpt-5-pro-mini": "haiku",
+    "gpt-5-professional": "sonnet",
+    "gpt-6-luna": "sonnet",
+    "mai-code-2-flash": "haiku",
+    "mystery-model": "sonnet",
+  };
+  assert.deepEqual(Object.fromEntries(Object.keys(expected).map((m) => [m, family(m)])), expected);
+});
+
+test("assumedFamilies lists each non-Claude model once, sorted, with its family", () => {
+  assert.deepEqual(assumedFamilies(["mystery-model", "claude-opus-5-5", "gpt-5-mini", "mystery-model"]), [
+    { model: "gpt-5-mini", family: "haiku" },
+    { model: "mystery-model", family: "sonnet" },
+  ]);
 });
 
 test("the cache-read sweep: 0.1x is every method's own value, and only electricity moves", () => {
