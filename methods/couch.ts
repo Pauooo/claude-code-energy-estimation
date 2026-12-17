@@ -7,14 +7,16 @@
  * with output = 5 x input, cache write = 1.25 x input, cache read = 0.1 x input
  * (Anthropic price ratios). Same factors for every model.
  */
-import type { Estimates } from "./types.ts";
+import type { Estimates, MethodOptions } from "./types.ts";
 import { M, TOKEN_TYPES, sumModels, type CountsByModel, type TokenCounts } from "./tokens.ts";
 
 export const WH_PER_MTOK: TokenCounts = { input: 390, output: 1950, cache_write: 490, cache_read: 39 };
 
-export function estimates(countsByModel: CountsByModel): Estimates {
+export function estimates(countsByModel: CountsByModel, opts?: MethodOptions): Estimates {
   const tok = sumModels(countsByModel);
+  const factors = { ...WH_PER_MTOK };
+  if (opts?.cacheRead !== undefined) factors.cache_read = opts.cacheRead * WH_PER_MTOK.input;
   let wh = 0;
-  for (const t of TOKEN_TYPES) wh += tok[t] * WH_PER_MTOK[t];
+  for (const t of TOKEN_TYPES) wh += tok[t] * factors[t];
   return { couch: { kwh: wh / M / 1000 } };
 }

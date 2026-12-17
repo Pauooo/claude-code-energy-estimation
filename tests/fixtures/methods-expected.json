@@ -1,5 +1,5 @@
 {
-  "source": "python3 emissions.run_methods at commit 7cfe86d; Watershed embodied, training and total_loc recomputed on all tokens, unweighted (see methods/watershed.ts)",
+  "source": "python3 emissions.run_methods at commit 7cfe86d; Watershed embodied, training and total_loc recomputed on all tokens, unweighted, and its cache write weight changed from 1.25 to 1.0 (see methods/watershed.ts)",
   "counts": {
     "claude-opus-5-5": {
       "input": 1200000,
@@ -43,28 +43,28 @@
           "total_loc": 2.264160128
         },
         "watershed-hyperscaler": {
-          "kwh": 3.913800352,
-          "op_loc": 1.3346059200320002,
-          "op_mkt": 1.3346059200320002,
+          "kwh": 3.737184352,
+          "op_loc": 1.274379864032,
+          "op_mkt": 1.274379864032,
           "embodied": 0.898909017,
           "training": 5.2877001,
-          "total_loc": 7.521215037032
+          "total_loc": 7.460988981032
         },
         "watershed-unknown": {
-          "kwh": 12.141676091999999,
-          "op_loc": 4.140311547372,
-          "op_mkt": 4.140311547372,
+          "kwh": 11.593765091999998,
+          "op_loc": 3.953473896372,
+          "op_mkt": 3.953473896372,
           "embodied": 1.321925025,
           "training": 26.4385005,
-          "total_loc": 31.900737072372
+          "total_loc": 31.713899421372
         },
         "watershed-simplified": {
-          "kwh": 11.80735116,
-          "op_loc": 4.0263067455599995,
-          "op_mkt": 4.0263067455599995,
+          "kwh": 11.22532116,
+          "op_loc": 3.8278345155599993,
+          "op_mkt": 3.8278345155599993,
           "embodied": 0.898909017,
           "training": 5.2877001,
-          "total_loc": 10.21291586256
+          "total_loc": 10.014443632559999
         }
       }
     },
@@ -125,28 +125,28 @@
           "total_loc": 2.264160128
         },
         "watershed-hyperscaler": {
-          "kwh": 3.913800352,
-          "op_loc": 1.103691699264,
-          "op_mkt": 0.551845849632,
+          "kwh": 3.737184352,
+          "op_loc": 1.053885987264,
+          "op_mkt": 0.526942993632,
           "embodied": 0.898909017,
           "training": 5.2877001,
-          "total_loc": 7.290300816264001
+          "total_loc": 7.240495104264
         },
         "watershed-unknown": {
-          "kwh": 12.141676091999999,
-          "op_loc": 3.423952657944,
-          "op_mkt": 1.711976328972,
+          "kwh": 11.593765091999998,
+          "op_loc": 3.269441755944,
+          "op_mkt": 1.634720877972,
           "embodied": 1.321925025,
           "training": 26.4385005,
-          "total_loc": 31.184378182944002
+          "total_loc": 31.029867280944003
         },
         "watershed-simplified": {
-          "kwh": 11.80735116,
-          "op_loc": 3.32967302712,
-          "op_mkt": 1.66483651356,
+          "kwh": 11.22532116,
+          "op_loc": 3.1655405671200003,
+          "op_mkt": 1.5827702835600002,
           "embodied": 0.898909017,
           "training": 5.2877001,
-          "total_loc": 9.516282144120002
+          "total_loc": 9.352149684120002
         }
       }
     }

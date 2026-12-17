@@ -10,10 +10,13 @@
  *
  * The paper gives no factor for cached tokens; footnote 54 says the prefill
  * term should be discounted for cache hits. Options used here:
- *   opts.cache        "discount" (0.1x read, 1.25x write: the magnitudes are
- *                     borrowed from Couch and ClaudeCarbon, not from Watershed)
+ *   opts.cache        "discount" (0.1x read, borrowed from Couch and
+ *                     ClaudeCarbon; 1.0x write, because writing to the cache is
+ *                     an ordinary prefill and the 1.25x elsewhere is a price
+ *                     ratio: docs/research/STATE_OF_THE_ART.md, 4.2)
  *                     or "full" (naive: cached tokens count as normal input;
  *                     footnote 54 says this overstates agentic workloads)
+ *   opts.cacheRead    replaces the 0.1x read weight of "discount"
  *   opts.grid         location-based gCO2e/kWh (default: the variant's grid)
  *   opts.gridMarket   market-based gCO2e/kWh (default: same as location, as the paper says)
  * The cache weights apply to electricity only. Embodied and training use every
@@ -55,7 +58,7 @@ export const VARIANTS: Record<string, Variant> = {
 };
 
 export const CACHE_WEIGHTS: Record<CacheTreatment, { cache_write: number; cache_read: number }> = {
-  discount: { cache_write: 1.25, cache_read: 0.1 },
+  discount: { cache_write: 1.0, cache_read: 0.1 },
   full: { cache_write: 1.0, cache_read: 1.0 },
 };
 
@@ -65,8 +68,10 @@ export function estimate(
   cache: CacheTreatment = "discount",
   grid?: number,
   gridMarket?: number,
+  cacheRead?: number,
 ): Estimate {
-  const w = CACHE_WEIGHTS[cache];
+  const w = { ...CACHE_WEIGHTS[cache] };
+  if (cache === "discount" && cacheRead !== undefined) w.cache_read = cacheRead;
   const giLoc = grid ?? f.grid;
   const giMkt = gridMarket ?? giLoc;
   // Cached prompt tokens are prefill work, so they use the input factor.
@@ -88,7 +93,7 @@ export function estimates(countsByModel: CountsByModel, opts: MethodOptions): Es
   const tok = sumModels(countsByModel);
   const out: Estimates = {};
   for (const [name, f] of Object.entries(VARIANTS)) {
-    out[name] = estimate(tok, f, opts.cache, opts.grid, opts.gridMarket);
+    out[name] = estimate(tok, f, opts.cache, opts.grid, opts.gridMarket, opts.cacheRead);
   }
   return out;
 }

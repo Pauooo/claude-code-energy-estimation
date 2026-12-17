@@ -36,3 +36,6 @@ _Avoid_: model (means the Claude model), methodology
 
 **Estimate**:
 What a method returns for some token counts: any of electricity (kWh), operational emissions (location- or market-based), embodied and training emissions. A missing figure means the method does not cover it.
+
+**Cache-read sweep**:
+Every method recomputed with a cache read counted as 0.01, 0.1 and 0.25 of an input token. Its lowest and highest values are the uncertainty range.

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { family, unknownModels } from "../methods/claudecarbon.ts";
-import { range, runMethods, type CountsByModel, type Estimates } from "../methods/index.ts";
+import { range, runMethods, sweepCacheRead, sweepRange, type CountsByModel, type Estimates } from "../methods/index.ts";
 
 // Results of the Python methods for the same counts, saved before Python is removed.
 const fixture = JSON.parse(readFileSync(new URL("./fixtures/methods-expected.json", import.meta.url), "utf8")) as {
@@ -38,6 +38,29 @@ test("ClaudeCarbon falls back to sonnet for unknown model names", () => {
   assert.equal(family("Claude-OPUS-5-5"), "opus");
   assert.equal(family("mystery-model"), "sonnet");
   assert.deepEqual(unknownModels(Object.keys(fixture.counts)), ["mystery-model"]);
+});
+
+test("the cache-read sweep: 0.1x is every method's own value, and only electricity moves", () => {
+  const own = runMethods(fixture.counts);
+  const sweep = sweepCacheRead(fixture.counts);
+  for (const [method, r] of Object.entries(own)) {
+    const { low, central, high } = { low: sweep.low[method], central: sweep.central[method], high: sweep.high[method] };
+    assert.ok(Math.abs(central.kwh! - r.kwh!) < 1e-9, method);
+    assert.ok(low.kwh! < r.kwh! && r.kwh! < high.kwh!, method);
+    assert.equal(low.embodied, r.embodied, method);
+    assert.equal(high.training, r.training, method);
+  }
+  // Couch: 48 M cache reads at 0.25 instead of 0.1 of 390 Wh/MTok.
+  assert.ok(Math.abs(sweep.high.couch.kwh! - own.couch.kwh! - (48 * 0.15 * 390) / 1000) < 1e-9);
+  const band = sweepRange(sweep, "kwh")!;
+  assert.equal(band.min, range(sweep.low, "kwh")!.min);
+  assert.equal(band.max, range(sweep.high, "kwh")!.max);
+});
+
+test("with cache full, the sweep leaves Watershed unchanged", () => {
+  const sweep = sweepCacheRead(fixture.counts, { cache: "full" });
+  assert.equal(sweep.low["watershed-hyperscaler"].kwh, sweep.high["watershed-hyperscaler"].kwh);
+  assert.ok(sweep.low.couch.kwh! < sweep.high.couch.kwh!);
 });
 
 test("range spans the methods that cover a quantity", () => {

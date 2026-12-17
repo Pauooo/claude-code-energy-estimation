@@ -66,7 +66,11 @@ Usage is stored in `token-usage.db` at the project root, or in the file named by
 | `claudecarbon` (ClaudeCarbon) | yes | location-based, 384 g/kWh | no |
 | `watershed-hyperscaler`, `-unknown`, `-simplified` (Watershed white paper) | yes | location- and market-based, 341 g/kWh by default | yes |
 
-Every report shows each method and the range from lowest to highest. Watershed is the reference figure: it is the only method that covers embodied and training emissions and market-based grid factors.
+Every report shows each method and two ranges from lowest to highest. The first compares the methods as they are. The second is the one to read as the uncertainty: it recomputes every method with a cache read counted as 0.01 to 0.25 of an input token. No provider has published the real value, and all the methods here assume 0.1. The HTML report also shows each method at 0.01, 0.1 and 0.25, and draws the second range as vertical bars on the average line. The Grafana dashboard does not show it yet.
+
+The Watershed paper gives no weight for cached tokens. This project counts a cache read as 0.1 of an input token, as Couch and ClaudeCarbon do, and a cache write as 1 input token, because writing to the cache is ordinary prompt processing. Couch and ClaudeCarbon keep the 1.25 they publish, which is Anthropic's price ratio. See `docs/research/STATE_OF_THE_ART.md`, sections 4.2 and 9.
+
+Watershed is the reference figure: it is the only method that covers embodied and training emissions and market-based grid factors.
 
 Each method is one file in `methods/` with its source, factors and formula at the top. These TypeScript files are the reference. The shared pipeline has a copy in `pipeline/rules/`, and `node tools/parity.ts` fails if the two disagree. To add a method, create `methods/<name>.ts` exporting `estimates(countsByModel, opts)`, add it to `MODULES` in `methods/index.ts`, then add its factors and formulas to the rules.
 

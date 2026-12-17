@@ -16,6 +16,14 @@ test("the report draws the fridge and Paris to Strasbourg lines and restates the
   assert.match(html, /On average a day here used [0-9.]+ times that/);
 });
 
+test("the report shows the cache-read sweep in both tables and on the charts", () => {
+  const html = renderHtml(days, { cache: "discount" });
+  assert.match(html, /<td>range, cache read 0\.01-0\.25x<\/td>/);
+  assert.match(html, /kWh at 0\.01×.*kWh at 0\.1×.*kWh at 0\.25×/);
+  // One vertical bar per day on each of the two method charts.
+  assert.equal(html.match(/cache read 0\.01–0\.25×: /g)?.length, 4);
+});
+
 test("by week, the fridge line covers 7 days", () => {
   assert.match(renderHtml(days, { cache: "discount" }, "week"), /one EU fridge-freezer for a week/);
 });
