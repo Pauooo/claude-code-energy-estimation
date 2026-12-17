@@ -4,7 +4,6 @@
  * (weeks start on Monday, UTC).
  */
 import * as claudecarbon from "../methods/claudecarbon.ts";
-import { family } from "../methods/claudecarbon.ts";
 import { WH_PER_MTOK } from "../methods/couch.ts";
 import { CACHE_WEIGHTS, VARIANTS } from "../methods/watershed.ts";
 import {
@@ -14,8 +13,9 @@ import {
   CACHE_READ_SWEEP, QUANTITIES, range, runMethods, sumModels, SWEEP_POINTS, sweepCacheRead, sweepRange, TOKEN_TYPES,
 } from "../methods/index.ts";
 import type { CountsByModel, Estimates, MethodOptions, Quantity, Sweep, TokenCounts } from "../methods/index.ts";
-import { QUANTITY_LABELS, SWEEP_LABEL } from "./report.ts";
-import type { GroupedCounts } from "./store.ts";
+import { assumedModels, QUANTITY_LABELS, SWEEP_LABEL, TOOL_NAMES, toolRows } from "./report.ts";
+import type { ReportContext, ToolRow } from "./report.ts";
+import type { GroupedCounts, Tool } from "./store.ts";
 
 /** Monday of the day's week, as YYYY-MM-DD. */
 export function weekOf(day: string): string {
@@ -78,7 +78,7 @@ function methodNotes(quantity: "kwh" | "total_loc", opts: MethodOptions): string
   const items: [string, string][] = [];
   if (quantity === "kwh") {
     items.push(["couch", `tokens × Wh per million tokens: input ${WH_PER_MTOK.input}, output ${WH_PER_MTOK.output}, cache write ${WH_PER_MTOK.cache_write}, cache read ${WH_PER_MTOK.cache_read}. Same for every model, no data-centre overhead.`]);
-    items.push(["claudecarbon", `${ccTokens} × joules per token for the model family (${ccJoules}; other models count as ${cc.DEFAULT_FAMILY}) × PUE ${cc.PUE}.`]);
+    items.push(["claudecarbon", `${ccTokens} × joules per token for the model family (${ccJoules}; other models count as one of these, listed under Model mix) × PUE ${cc.PUE}.`]);
     for (const [name, v] of Object.entries(VARIANTS)) {
       items.push([name, `(prompt tokens × ${v.ei_in} + output × ${v.ei_out}) Wh per million tokens × PUE ${v.pue}. Prompt tokens = ${prompt}.`]);
     }
@@ -225,7 +225,21 @@ function sweepTable(sweep: Sweep): string {
   return `<table><tr><th>method</th>${head}</tr>${rows.join("")}</table>`;
 }
 
-export function renderHtml(days: GroupedCounts, opts: MethodOptions, per: Period = "day", generatedAt = new Date()): string {
+function toolsTable(rows: ToolRow[]): string {
+  const span = (r: { min: number; max: number }) => `${two(r.min)} – ${two(r.max)}`;
+  const body = rows.map((r) => `<tr><td>${esc(r.name)}</td><td>${short(r.tokens)}</td><td>${span(r.kwh)}</td><td>${span(r.total_loc)}</td></tr>`);
+  return `<h2>By tool</h2>
+<table><tr><th>tool</th><th>tokens</th><th>${QUANTITY_LABELS.kwh}</th><th>${QUANTITY_LABELS.total_loc}</th></tr>${body.join("")}</table>
+<p class="note">Electricity and emissions: lowest to highest method.</p>`;
+}
+
+export function renderHtml(
+  days: GroupedCounts,
+  opts: MethodOptions,
+  per: Period = "day",
+  { byTool = {}, notes = [] }: ReportContext = {},
+  generatedAt = new Date(),
+): string {
   const periods = byPeriod(days, per);
   const labels = Object.keys(periods).sort();
   const all: CountsByModel = {};
@@ -257,15 +271,23 @@ export function renderHtml(days: GroupedCounts, opts: MethodOptions, per: Period
   const co2Average = averageWithBand(co2Series, "total_loc");
   const bandNote = `Vertical bars on it: the same average with cache reads counted at ${CACHE_READ_SWEEP.low}× to ${CACHE_READ_SWEEP.high}× of input.`;
   const families = ["opus", "sonnet", "haiku"] as const;
-  const mixSeries: Series[] = families.map((f) => ({
-    name: f,
+  const assumed = assumedModels(days);
+  const assumedFamily = new Map(assumed?.models.map((m) => [m.model, m.family]));
+  const mixOf = (name: string, included: (model: string) => boolean): Series => ({
+    name,
     values: labels.map((p) => {
       const entries = Object.entries(periods[p]);
       const sum = (es: typeof entries) => es.reduce((a, [, t]) => a + TOKEN_TYPES.reduce((b, k) => b + t[k], 0), 0);
       const total = sum(entries);
-      return total ? (100 * sum(entries.filter(([m]) => family(m) === f))) / total : 0;
+      return total ? (100 * sum(entries.filter(([m]) => included(m)))) / total : 0;
     }),
-  }));
+  });
+  const mixSeries = [
+    ...families.map((f) => mixOf(f, (m) => !assumedFamily.has(m) && claudecarbon.family(m) === f)),
+    ...families.map((f) => mixOf(`other, counted as ${f}`, (m) => assumedFamily.get(m) === f)),
+  ].filter((s) => s.values.some((v) => v > 0));
+  const tools = Object.keys(byTool).sort().map((t) => TOOL_NAMES[t as Tool]);
+  const perTool = toolRows(byTool, opts);
 
   const fridge: Reference = per === "week"
     ? { name: "one EU fridge-freezer for a week", value: 7 * FRIDGE_KWH_PER_DAY, unit: "kWh" }
@@ -275,7 +297,7 @@ export function renderHtml(days: GroupedCounts, opts: MethodOptions, per: Period
   const first = Object.keys(days).sort()[0] ?? "–";
   const last = Object.keys(days).sort().at(-1) ?? "–";
   return `<!DOCTYPE html>
-<html lang="en"><head><meta charset="utf-8"><title>My Claude Code footprint</title>
+<html lang="en"><head><meta charset="utf-8"><title>My AI coding footprint</title>
 <style>
 body{font:15px/1.5 system-ui,sans-serif;max-width:820px;margin:2rem auto;padding:0 1rem;color:#1d2a22}
 h1{font-size:1.5rem}h2{font-size:1.1rem;margin-top:2rem}
@@ -285,13 +307,16 @@ td:first-child,th:first-child{text-align:left}.range td{font-weight:600}
 .legend span{margin-right:1rem;font-size:13px}.legend i{display:inline-block;width:10px;height:10px;margin-right:4px}.legend i.line{height:3px;width:16px;vertical-align:middle}p.ref{color:${REFERENCE_COLOR};font-weight:600;margin:.25rem 0}p.ref i.ref,.legend i.ref{display:inline-block;margin-right:6px;width:18px;height:8px;vertical-align:middle;background:${REFERENCE_COLOR}1f;border-top:3px dashed ${REFERENCE_COLOR}}text.avg{fill:#1d2a22;font-weight:600;paint-order:stroke;stroke:#fff;stroke-width:3px}
 .note{color:#666;font-size:13px}ul.note{padding-left:1.2rem}ul.note li{margin:2px 0}
 </style></head><body>
-<h1>My Claude Code footprint</h1>
+<h1>My AI coding footprint</h1>
+${tools.length ? `<p>Tools covered: ${tools.join(", ")}.</p>` : ""}
 <p>${esc(first)} to ${esc(last)} (UTC). Tokens: ${TOKEN_TYPES.map((t) => `${t} ${short(tok[t])}`).join(", ")}.</p>
+${notes.length ? `<ul class="note">${notes.map((n) => `<li>${esc(n)}</li>`).join("")}</ul>` : ""}
 <h2>How each method estimates electricity</h2>
 ${methodNotes("kwh", opts)}
 <h2>Totals per method</h2>
 ${totalsTable(totals, sweep)}
 <p class="note">kg = kgCO2e, – = not covered by the method. Watershed is the reference figure: the only method with embodied, training and market-based emissions. Watershed cache treatment: ${opts.cache}.</p>
+${perTool.length ? toolsTable(perTool) : ""}
 <h2>How much the cache-read weight matters</h2>
 <p>Cache reads are ${tokenTotal ? Math.round((100 * tok.cache_read) / tokenTotal) : 0}% of these tokens. No provider has published what one costs in energy. Every method assumes ${CACHE_READ_SWEEP.central}× a fresh input token, from Anthropic's prices, so the range between methods is too narrow. This table recomputes them at ${CACHE_READ_SWEEP.low}×, ${CACHE_READ_SWEEP.central}× and ${CACHE_READ_SWEEP.high}×.</p>
 ${sweepTable(sweep)}
@@ -312,7 +337,9 @@ ${groupedBars(labels, co2Series, co2Average, trip)}
 ${methodNotes("total_loc", opts)}
 <h2>Model mix (% of tokens)</h2>
 ${stackedBars(labels, mixSeries)}
-<p class="note">Models whose name contains none of opus, sonnet, haiku are left out of the mix. Generated ${esc(generatedAt.toISOString())}. Data never left this machine.</p>
+${assumed ? `<p class="note">${esc(assumed.note)}</p>
+<ul class="note">${assumed.models.map((m) => `<li>${esc(m.model)} counts as ${m.family}</li>`).join("")}</ul>` : ""}
+<p class="note">Generated ${esc(generatedAt.toISOString())}. Data never left this machine.</p>
 </body></html>
 `;
 }

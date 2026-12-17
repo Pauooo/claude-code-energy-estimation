@@ -67,7 +67,7 @@ test("skips lines that are not requests", () => {
 });
 
 test("synthetic requests are not counted", () => {
-  record(assistant("r1", { input: 3 }), assistant("r2", { model: "<synthetic>" }));
+  record(assistant("r1", { input: 3 }), assistant("r2", { model: "<synthetic>", input: 5 }));
   assert.deepEqual(Object.keys(store.tokenCounts().total), ["claude-opus-4-5"]);
   assert.equal(store.totals().requests, 1);
 });

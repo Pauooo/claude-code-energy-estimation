@@ -23,7 +23,7 @@ test("the repository's factors match the TypeScript methods", () => {
 });
 
 test("a deleted factor is reported", () => {
-  const opus = /\s*# ClaudeCarbon: J per token, Opus family\n.*\n.*\n.*labels: \{ method: claudecarbon, model_family: opus \}/;
+  const opus = /\s*# ClaudeCarbon: J per token, Opus family.*\n.*\n.*\n.*labels: \{ method: claudecarbon, model_family: opus \}/;
   assert.match(original, opus);
   withCopy(
     (t) => t.replace(opus, ""),
