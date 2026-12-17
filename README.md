@@ -1,4 +1,4 @@
-# claude-code-energy-estimation
+# my-ai-coding-footprint
 
 Estimates the electricity and greenhouse gas emissions of Claude Code and GitHub Copilot use with three published methods (see `METHODS_COMPARISON.md`). There are two views:
 
@@ -16,8 +16,8 @@ You need Node 24 or later. There is nothing else to install. If you use both too
 ### Claude Code
 
 ```sh
-git clone https://github.com/Pauooo/claude-code-energy-estimation.git
-cd claude-code-energy-estimation
+git clone https://github.com/Pauooo/my-ai-coding-footprint.git
+cd my-ai-coding-footprint
 node local/cli.ts install     # once: records every new session, imports past ones
 node local/cli.ts html        # any time: writes footprint.html, open it in a browser
 ```
@@ -27,8 +27,8 @@ From then on every Claude Code session is recorded on your machine when it ends.
 ### GitHub Copilot (experimental)
 
 ```sh
-git clone https://github.com/Pauooo/claude-code-energy-estimation.git
-cd claude-code-energy-estimation
+git clone https://github.com/Pauooo/my-ai-coding-footprint.git
+cd my-ai-coding-footprint
 node local/cli.ts html        # any time: writes footprint.html, open it in a browser
 ```
 

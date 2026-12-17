@@ -350,7 +350,7 @@ Until providers disclose energy per token type, as OpenAI has started to do per 
 
 ---
 
-## 11. What this means for `claude-code-energy-estimation`
+## 11. What this means for `my-ai-coding-footprint`
 
 The repo already does most of what the literature asks: four token types, de-duplication, subagents, three methods with a range, and documented boundaries. Changes the evidence supports:
 
